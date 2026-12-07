@@ -101,16 +101,22 @@
       flex-wrap: wrap;
     }
 
-    .pill {
+    button.pill, .pill {
       display: inline-flex;
       align-items: center;
       gap: 6px;
       padding: 5px 10px;
       border-radius: 999px;
       font-size: 0.8rem;
+      font-weight: 500;
       background: var(--surface);
       border: 1px solid var(--border);
       color: var(--muted);
+      cursor: pointer;
+    }
+    button.pill:hover {
+      border-color: var(--sky);
+      color: var(--text);
     }
     .pill.ok { color: var(--green); border-color: rgba(63,185,80,0.4); background: var(--green-bg); }
     .pill.dry { color: var(--amber); border-color: rgba(210,153,34,0.4); background: var(--amber-bg); }
@@ -345,6 +351,69 @@
       color: #f3a476;
       background: var(--copper-soft);
     }
+    .pages-status {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      font-family: var(--mono);
+      font-size: 0.72rem;
+      padding: 2px 7px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      color: var(--muted);
+    }
+    .pages-status.live {
+      color: var(--green);
+      border-color: rgba(63, 185, 80, 0.45);
+      background: var(--green-bg);
+    }
+    .pages-status.building {
+      color: var(--amber);
+      border-color: rgba(210, 153, 34, 0.45);
+      background: var(--amber-bg);
+    }
+    .pages-status.err {
+      color: var(--red);
+      border-color: rgba(248, 81, 73, 0.45);
+      background: var(--red-bg);
+    }
+    @keyframes pulseDot {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.25; }
+    }
+    .pages-status.building .pulse {
+      display: inline-block;
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: currentColor;
+      animation: pulseDot 1.1s infinite ease-in-out;
+    }
+    .live-banner {
+      margin-top: 10px;
+      padding: 10px 12px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--bg);
+      display: none;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+      font-size: 0.82rem;
+    }
+    .live-banner.building {
+      display: flex;
+      border-color: rgba(210, 153, 34, 0.45);
+      background: var(--amber-bg);
+      color: #f2cc60;
+    }
+    .live-banner.live {
+      display: flex;
+      border-color: rgba(63, 185, 80, 0.5);
+      background: var(--green-bg);
+      color: var(--green);
+    }
     .repo-url {
       font-size: 0.75rem;
       color: var(--muted);
@@ -539,13 +608,13 @@
         <div>
           <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
             <h1>PWA Kitchen</h1>
-            <span id="appVersionBadge" class="ver-badge">v8.0.0</span>
+            <span id="appVersionBadge" class="ver-badge">v8.1.1</span>
           </div>
           <span class="sub">GitHub Pages PWA Deployer, Repo Pusher &amp; Folder Studio</span>
         </div>
       </div>
       <div class="header-actions">
-        <span id="connPill" class="pill dry"><span class="dot"></span><span id="connLabel">Dry-Run Mode</span></span>
+        <button id="connPill" type="button" class="pill dry" title="Open GitHub Auth"><span class="dot"></span><span id="connLabel">Dry-Run Mode</span></button>
         <button id="installAppBtn" type="button" class="sm" style="display:none;">Install App</button>
         <button id="openSettingsBtn" type="button" class="sm">Settings</button>
         <button id="openConnBtn" type="button" class="sm">GitHub Auth</button>
@@ -594,7 +663,12 @@
             <button id="clearPwaZipBtn" type="button" class="sm" disabled>Clear</button>
           </div>
 
-          <div id="pwaLogBox" class="log">Ready in PWA Kitchen v8.0.0. Load a PWA .zip or open GitHub Auth.</div>
+          <div id="pwaLiveBanner" class="live-banner" role="status" aria-live="polite">
+            <span id="pwaLiveBannerText">Checking GitHub Pages build status…</span>
+            <button id="pwaLiveOpenBtn" type="button" class="sm primary" style="display:none;">Open Live PWA</button>
+          </div>
+
+          <div id="pwaLogBox" class="log">Ready in PWA Kitchen v8.1.1. Load a PWA .zip or open GitHub Auth.</div>
         </div>
 
         <div class="card">
@@ -718,7 +792,7 @@
 
     <div style="background:var(--bg);border:1px solid var(--border);border-radius:8px;padding:10px 12px;font-family:var(--mono);font-size:0.78rem;margin-bottom:12px;">
       <div>App Name: <strong>PWA Kitchen</strong></div>
-      <div>Build Version: <strong id="settingsVerText">v8.0.0</strong></div>
+      <div>Build Version: <strong id="settingsVerText">v8.1.1</strong></div>
       <div>Local Secret Cipher: <strong>AES-256-GCM (Web Crypto)</strong></div>
     </div>
 
@@ -835,7 +909,7 @@
   </dialog>
 
   <script>
-    const APP_VERSION = 'v8.0.0';
+    const APP_VERSION = 'v8.1.1';
     const STORAGE_KEY = 'pwa_kitchen_creds_enc_v1';
     const SETTINGS_KEY = 'pwa_kitchen_settings_v1';
     const LEGACY_KEYS = ['pwa_forge_github_creds_v2', 'pwa_forge_github_creds_v1'];
@@ -879,7 +953,7 @@
 
     // --- AES-256-GCM Encrypted Local Storage (No plaintext tokens in localStorage) ---
     async function deriveAesKey(saltBytes) {
-      const originSeed = `${location.origin || 'local'}:${navigator.userAgent.slice(0, 48)}:pwa-kitchen-v8`;
+      const originSeed = `${location.origin || 'local'}:${navigator.userAgent.slice(0, 48)}:pwa-kitchen-v8.1.1`;
       const baseKey = await crypto.subtle.importKey(
         'raw',
         new TextEncoder().encode(originSeed),
@@ -1198,6 +1272,149 @@
       }
     }
 
+    const activePagesPolls = new Map();
+
+    function setPwaLiveBanner(mode, text, liveUrl = '') {
+      const banner = $('pwaLiveBanner');
+      const label = $('pwaLiveBannerText');
+      const btn = $('pwaLiveOpenBtn');
+      if (!banner) return;
+      if (!mode) {
+        banner.className = 'live-banner';
+        btn.style.display = 'none';
+        return;
+      }
+      banner.className = `live-banner ${mode}`;
+      label.textContent = text;
+      if (liveUrl && mode === 'live') {
+        btn.style.display = 'inline-block';
+        btn.onclick = () => window.open(liveUrl, '_blank', 'noopener');
+      } else {
+        btn.style.display = 'none';
+      }
+    }
+
+    async function probeLivePage(pagesUrl, expectedVersion = '') {
+      const bustUrl = `${pagesUrl}${pagesUrl.includes('?') ? '&' : '?'}_chk=${Date.now()}`;
+      try {
+        const res = await fetch(bustUrl, { cache: 'no-store', mode: 'cors' });
+        if (!res.ok) return { ready: false, status: res.status };
+        const text = await res.text();
+        if (!text || text.includes('There isn&#39;t a GitHub Pages site here') || text.includes("There isn't a GitHub Pages site here")) {
+          return { ready: false, status: 404 };
+        }
+        if (expectedVersion) {
+          const liveVer = parseVersionFromText(text);
+          if (liveVer && liveVer !== expectedVersion) {
+            return { ready: false, status: 200, staleVersion: liveVer };
+          }
+        }
+        return { ready: true, status: 200 };
+      } catch {
+        try {
+          await fetch(bustUrl, { cache: 'no-store', mode: 'no-cors' });
+          return { ready: null, status: 0 };
+        } catch {
+          return { ready: false, status: 0 };
+        }
+      }
+    }
+
+    async function checkPagesBuildApi(repoName) {
+      try {
+        const info = await ghFetch(`/repos/${state.owner}/${repoName}/pages`);
+        return {
+          status: info?.status || 'unknown',
+          htmlUrl: info?.html_url || `https://${state.owner}.github.io/${repoName}/`
+        };
+      } catch (e) {
+        return { status: e.status === 404 ? 'unconfigured' : 'unknown', htmlUrl: `https://${state.owner}.github.io/${repoName}/` };
+      }
+    }
+
+    function updateRepoPagesState(repoName, pagesState, pagesUrl) {
+      state.repos = state.repos.map((r) =>
+        r.name === repoName
+          ? {
+              ...r,
+              hasPages: pagesState === 'live' || pagesState === 'building' ? true : r.hasPages,
+              pagesState,
+              pagesUrl: pagesUrl || r.pagesUrl
+            }
+          : r
+      );
+      renderRepos();
+    }
+
+    async function waitForPagesLive(repoName, { expectedVersion = '', logBoxId = 'pwaLogBox', showBanner = true } = {}) {
+      if (activePagesPolls.has(repoName)) {
+        activePagesPolls.get(repoName).cancelled = true;
+      }
+      const token = { cancelled: false };
+      activePagesPolls.set(repoName, token);
+
+      const defaultUrl = `https://${state.owner}.github.io/${repoName}/`;
+      updateRepoPagesState(repoName, 'building', defaultUrl);
+      if (showBanner) {
+        setPwaLiveBanner('building', `Building ${repoName} on GitHub Pages (waiting for 200 OK)…`);
+      }
+      appendLog(logBoxId, `Waiting for GitHub Pages to finish building "${repoName}" (avoiding 404)…`, 'info');
+
+      const maxAttempts = 36;
+      for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+        if (token.cancelled) return;
+        await new Promise((r) => setTimeout(r, attempt === 1 ? 3000 : 5000));
+        if (token.cancelled) return;
+
+        const apiState = await checkPagesBuildApi(repoName);
+        const liveUrl = apiState.htmlUrl || defaultUrl;
+
+        if (apiState.status === 'errored') {
+          updateRepoPagesState(repoName, 'err', liveUrl);
+          if (showBanner) {
+            setPwaLiveBanner('err', `GitHub Pages build reported an error for "${repoName}".`);
+          }
+          appendLog(logBoxId, `GitHub Pages build failed for "${repoName}".`, 'err');
+          activePagesPolls.delete(repoName);
+          return;
+        }
+
+        const probe = await probeLivePage(liveUrl, expectedVersion);
+        const isBuilt = apiState.status === 'built';
+
+        if (probe.ready === true && (isBuilt || apiState.status === 'unknown')) {
+          updateRepoPagesState(repoName, 'live', liveUrl);
+          if (showBanner) {
+            setPwaLiveBanner('live', `Live now: ${liveUrl}${expectedVersion ? ` (${expectedVersion})` : ''}`, liveUrl);
+          }
+          appendLog(logBoxId, `Verified live (HTTP 200) at ${liveUrl}`, 'ok');
+          activePagesPolls.delete(repoName);
+          return;
+        }
+
+        if (isBuilt && probe.ready === null && attempt >= 3) {
+          updateRepoPagesState(repoName, 'live', liveUrl);
+          if (showBanner) {
+            setPwaLiveBanner('live', `Live now: ${liveUrl}`, liveUrl);
+          }
+          appendLog(logBoxId, `GitHub Pages build complete: ${liveUrl}`, 'ok');
+          activePagesPolls.delete(repoName);
+          return;
+        }
+
+        const elapsed = attempt * 5;
+        const detail = probe.staleVersion
+          ? `still serving ${probe.staleVersion}, waiting for ${expectedVersion}`
+          : (apiState.status === 'building' ? 'GitHub Pages building' : `HTTP ${probe.status || 404} — propagating`);
+        if (showBanner) {
+          setPwaLiveBanner('building', `Deploying "${repoName}" (${detail}, ${elapsed}s)…`);
+        }
+      }
+
+      appendLog(logBoxId, `Timed out waiting for ${defaultUrl} — GitHub Pages may still be propagating.`, 'info');
+      activePagesPolls.delete(repoName);
+    }
+
     // --- Archive Unpacking ---
     async function unpackZipFile(file) {
       const zip = await JSZip.loadAsync(file);
@@ -1421,14 +1638,17 @@
             body: JSON.stringify({ source: { branch, path: '/' } })
           });
           if (pages && pages.html_url) pagesUrl = pages.html_url;
-          appendLog(logBoxId, `GitHub Pages enabled: ${pagesUrl}`, 'ok');
+          appendLog(logBoxId, `GitHub Pages requested: ${pagesUrl}`, 'info');
         } catch (e) {
           if (e.status === 409) {
-            appendLog(logBoxId, `GitHub Pages active: ${pagesUrl}`, 'ok');
+            appendLog(logBoxId, `GitHub Pages configured: ${pagesUrl}`, 'info');
           } else {
             appendLog(logBoxId, `Pages note: ${e.message}`, 'info');
           }
         }
+        await loadRepos();
+        waitForPagesLive(repo, { expectedVersion: zipVer, logBoxId, showBanner: true });
+        return;
       } else if (!enablePages) {
         appendLog(logBoxId, `Skipped GitHub Pages setup (Repo Push mode).`, 'info');
       }
@@ -1565,10 +1785,12 @@
       }
       try {
         const list = await ghFetch('/user/repos?sort=updated&per_page=40&affiliation=owner');
+        const prevStates = new Map(state.repos.map((r) => [r.name, r.pagesState]));
         state.repos = list.map((r) => ({
           name: r.name,
           description: r.description || '',
           hasPages: r.has_pages,
+          pagesState: prevStates.get(r.name) || (r.has_pages ? 'checking' : 'none'),
           pagesUrl: `https://${state.owner}.github.io/${r.name}/`,
           htmlUrl: r.html_url,
           branch: r.default_branch || 'main',
@@ -1580,6 +1802,22 @@
         syncPwaButtonLabel();
         await Promise.all(state.repos.slice(0, 16).map(async (r) => {
           r.version = await fetchRepoVersion(r.name, r.branch);
+          if (r.hasPages && !activePagesPolls.has(r.name)) {
+            const apiState = await checkPagesBuildApi(r.name);
+            if (apiState.htmlUrl) r.pagesUrl = apiState.htmlUrl;
+            if (apiState.status === 'building') {
+              r.pagesState = 'building';
+              waitForPagesLive(r.name, { expectedVersion: r.version !== '—' ? r.version : '', showBanner: false });
+            } else if (apiState.status === 'errored') {
+              r.pagesState = 'err';
+            } else {
+              const probe = await probeLivePage(r.pagesUrl);
+              r.pagesState = probe.ready === false ? 'building' : 'live';
+              if (r.pagesState === 'building') {
+                waitForPagesLive(r.name, { expectedVersion: r.version !== '—' ? r.version : '', showBanner: false });
+              }
+            }
+          }
         }));
         renderRepos();
         renderRepoPushPicker();
@@ -1599,20 +1837,35 @@
         const isSelected = state.selectedRepo === r.name;
         const item = document.createElement('div');
         item.className = `repo-item${isSelected ? ' selected' : ''}`;
+        const pState = r.dry ? 'live' : (r.pagesState || (r.hasPages ? 'checking' : 'none'));
+        let statusBadge = `<span class="pages-status">repo</span>`;
+        if (r.dry) {
+          statusBadge = `<span class="pages-status live">dry-run</span>`;
+        } else if (pState === 'live') {
+          statusBadge = `<span class="pages-status live">● Live</span>`;
+        } else if (pState === 'building') {
+          statusBadge = `<span class="pages-status building"><span class="pulse"></span>Building…</span>`;
+        } else if (pState === 'checking') {
+          statusBadge = `<span class="pages-status building"><span class="pulse"></span>Checking…</span>`;
+        } else if (pState === 'err') {
+          statusBadge = `<span class="pages-status err">Build error</span>`;
+        }
+
+        const openDisabled = !r.dry && r.hasPages && (pState === 'building' || pState === 'checking');
+        const openLabel = pState === 'building' ? 'Building…' : (pState === 'checking' ? 'Checking…' : 'Open PWA');
+
         item.innerHTML = `
           <div class="repo-top">
             <div style="display:flex;align-items:center;gap:7px;">
               <span class="repo-name">${r.name}</span>
               <span class="repo-ver">${r.version || '—'}</span>
             </div>
-            <span style="font-size:0.74rem;color:${r.hasPages || r.dry ? 'var(--green)' : 'var(--muted)'};">
-              ${r.dry ? 'dry-run' : (r.hasPages ? 'Pages live' : 'repo')}
-            </span>
+            ${statusBadge}
           </div>
           ${r.description ? `<div style="font-size:0.78rem;color:var(--text);">${r.description}</div>` : ''}
           <div class="repo-url">${r.hasPages || r.dry ? r.pagesUrl : r.htmlUrl}</div>
           <div class="repo-btns">
-            <button type="button" class="sm primary" data-act="open">Open PWA</button>
+            <button type="button" class="sm primary" data-act="open" ${openDisabled ? 'disabled' : ''}>${openLabel}</button>
             <button type="button" class="sm" data-act="update">Update</button>
             <button type="button" class="sm" data-act="dir">Directory</button>
             <button type="button" class="sm" data-act="rollback">Rollback</button>
@@ -1677,8 +1930,7 @@
         const zip = new JSZip();
         for (const b of blobs) {
           const blobData = await ghFetch(`/repos/${state.owner}/${repo.name}/git/blobs/${b.sha}`);
-          zip.file(b.path, blobData.content.replace(/[
-]+/g, ''), { base64: true });
+          zip.file(b.path, blobData.content.replace(/[\r\n]+/g, ''), { base64: true });
         }
         const out = await zip.generateAsync({ type: 'blob' });
         const a = document.createElement('a');
@@ -2447,14 +2699,16 @@
     });
 
     // GitHub Auth Modal
-    $('openConnBtn').addEventListener('click', async () => {
+    const openAuthModal = async () => {
       $('connStatus').style.display = 'none';
       const saved = await loadEncryptedCreds();
       $('ghUserInput').value = state.owner || (saved && saved.owner) || '';
       $('ghTokenInput').value = state.token || (saved && saved.token) || '';
       $('rememberCredsChk').checked = Boolean(saved || !state.token);
       openDialogEl($('connModal'));
-    });
+    };
+    $('openConnBtn').addEventListener('click', openAuthModal);
+    $('connPill').addEventListener('click', openAuthModal);
     $('cancelConnBtn').addEventListener('click', () => closeDialogEl($('connModal')));
     $('forgetCredsBtn').addEventListener('click', () => {
       clearSavedCreds();
