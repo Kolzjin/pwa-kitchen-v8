@@ -93,6 +93,12 @@
       background: var(--copper-soft);
       color: #f3a476;
     }
+    .ver-badge.populated,
+    .repo-ver.populated {
+      color: var(--green);
+      border-color: rgba(63, 185, 80, 0.45);
+      background: var(--green-bg);
+    }
 
     .header-actions {
       display: flex;
@@ -245,9 +251,12 @@
 
     .checks {
       display: flex;
-      flex-wrap: wrap;
+      flex-direction: row;
+      align-items: center;
+      flex-wrap: nowrap;
       gap: 6px;
       margin-top: 12px;
+      overflow-x: auto;
     }
     .badge {
       font-size: 0.75rem;
@@ -256,6 +265,10 @@
       border-radius: 5px;
       border: 1px solid var(--border);
       color: var(--muted);
+      background: transparent;
+      cursor: pointer;
+      white-space: nowrap;
+      flex: 0 0 auto;
     }
     .badge.pass { color: var(--green); border-color: rgba(63,185,80,0.4); background: var(--green-bg); }
     .badge.warn { color: var(--amber); border-color: rgba(210,153,34,0.4); background: var(--amber-bg); }
@@ -662,16 +675,16 @@
         <div>
           <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
             <h1>PWA Kitchen</h1>
-            <span id="appVersionBadge" class="ver-badge">v8.1.17</span>
+            <span id="appVersionBadge" class="ver-badge populated">v8.1.20</span>
           </div>
-          <span class="sub">GitHub Pages PWA Deployer, Repo Pusher &amp; Folder Studio</span>
+          <div class="header-actions" style="margin-top:6px;">
+            <button id="connPill" type="button" class="pill dry" title="GitHub Connection Menu" aria-haspopup="menu" aria-expanded="false"><span class="dot"></span><span id="connLabel">Dry-Run Mode</span> ▾</button>
+            <button id="openSettingsBtn" type="button" class="sm">Settings</button>
+          </div>
         </div>
       </div>
       <div class="header-actions">
-        <button id="connPill" type="button" class="pill dry" title="Open GitHub Auth"><span class="dot"></span><span id="connLabel">Dry-Run Mode</span></button>
         <button id="installAppBtn" type="button" class="sm" style="display:none;">Install App</button>
-        <button id="openSettingsBtn" type="button" class="sm">Settings</button>
-        <button id="openConnBtn" type="button" class="sm">GitHub Auth</button>
       </div>
     </header>
 
@@ -697,9 +710,9 @@
           </div>
 
           <div class="checks" id="pwaChecks">
-            <span class="badge" id="chkIndex">index.html</span>
-            <span class="badge" id="chkManifest">manifest.json</span>
-            <span class="badge" id="chkSw">service-worker</span>
+            <button type="button" class="badge" id="chkIndex" data-short="I" data-full="index.html">I</button>
+            <button type="button" class="badge" id="chkManifest" data-short="M" data-full="manifest.json">M</button>
+            <button type="button" class="badge" id="chkSw" data-short="W" data-full="service-worker">W</button>
           </div>
 
           <div class="field">
@@ -708,7 +721,7 @@
           </div>
 
           <div class="field">
-            <label for="pwaNotesInput">Release / commit summary (optional)</label>
+            <label for="pwaNotesInput">Release / commit summary</label>
             <textarea id="pwaNotesInput" placeholder="e.g. v1.2.0 offline cache & UI polish..."></textarea>
           </div>
 
@@ -722,7 +735,7 @@
             <button id="pwaLiveOpenBtn" type="button" class="sm primary" style="display:none;">Open Live PWA</button>
           </div>
 
-          <div id="pwaLogBox" class="log">Ready in PWA Kitchen v8.1.17. Load a PWA .zip or open GitHub Auth.</div>
+          <div id="pwaLogBox" class="log">Ready in PWA Kitchen v8.1.20. Load a PWA .zip or open GitHub Auth.</div>
         </div>
 
         <div class="card">
@@ -769,7 +782,7 @@
           </div>
 
           <div class="field">
-            <label for="plainRepoCommitInput">Commit message (optional)</label>
+            <label for="plainRepoCommitInput">Commit message</label>
             <textarea id="plainRepoCommitInput" placeholder="e.g. Push archive contents to repository..."></textarea>
           </div>
 
@@ -784,7 +797,10 @@
         <div class="card">
           <h2>
             <span>Quick Target Picker</span>
-            <span style="font-size:0.76rem;color:var(--muted);font-family:var(--mono);">click to target</span>
+            <div style="display:flex;align-items:center;gap:8px;">
+              <span style="font-size:0.76rem;color:var(--muted);font-family:var(--mono);">click to target</span>
+              <button id="refreshRepoPickerBtn" type="button" class="sm">Refresh</button>
+            </div>
           </h2>
           <p style="margin:0 0 10px;font-size:0.82rem;color:var(--muted);">
             Select an existing repository to update or open it directly in the Directory workspace.
@@ -799,6 +815,10 @@
     <!-- TAB 3: FULL-WIDTH DIRECTORY & TOUCH FOLDER MANAGER -->
     <section id="panel-dir" class="tab-panel" role="tabpanel">
       <div class="card">
+        <h2 style="margin-bottom:10px;">
+          <span>Repositories</span>
+          <button id="refreshDirReposBtn" type="button" class="sm">Refresh</button>
+        </h2>
         <div id="dirRepoCardGrid" class="repo-list" style="max-height:260px;margin-bottom:12px;">
           <div class="empty">No repositories loaded yet.</div>
         </div>
@@ -827,6 +847,12 @@
     </section>
   </div>
 
+    <div id="connMenuPopover" style="display:none;position:fixed;z-index:1100;background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:6px;min-width:190px;box-shadow:0 14px 36px rgba(0,0,0,0.65);">
+    <button id="connMenuAuthBtn" type="button" class="sm" style="width:100%;text-align:left;justify-content:flex-start;margin-bottom:4px;">GitHub Auth / Token</button>
+    <button id="connMenuRefreshBtn" type="button" class="sm" style="width:100%;text-align:left;justify-content:flex-start;margin-bottom:4px;">Refresh Repositories</button>
+    <button id="connMenuDryBtn" type="button" class="sm" style="width:100%;text-align:left;justify-content:flex-start;">Switch to Dry-Run</button>
+  </div>
+
   <!-- SETTINGS MODAL -->
   <dialog id="settingsModal" class="modal-box">
     <h3>PWA Kitchen Settings</h3>
@@ -834,7 +860,7 @@
 
     <div style="background:var(--bg);border:1px solid var(--border);border-radius:8px;padding:10px 12px;font-family:var(--mono);font-size:0.78rem;margin-bottom:12px;">
       <div>App Name: <strong>PWA Kitchen</strong></div>
-      <div>Build Version: <strong id="settingsVerText">v8.1.17</strong></div>
+      <div>Build Version: <strong id="settingsVerText">v8.1.20</strong></div>
       <div>Local Secret Cipher: <strong>AES-256-GCM (Web Crypto)</strong></div>
     </div>
 
@@ -951,7 +977,7 @@
   </dialog>
 
   <script>
-    const APP_VERSION = 'v8.1.17';
+    const APP_VERSION = 'v8.1.20';
     window.addEventListener('error', (ev) => {
       const msg = ev?.message || ev?.error?.message || 'Unexpected runtime error';
       try {
@@ -1389,10 +1415,10 @@
       const label = $('connLabel');
       if (state.connected && state.owner) {
         pill.className = 'pill ok';
-        label.textContent = `@${state.owner}`;
+        label.textContent = `@${state.owner} ▾`;
       } else {
         pill.className = 'pill dry';
-        label.textContent = 'Dry-Run Mode';
+        label.textContent = 'Dry-Run Mode ▾';
       }
     }
 
@@ -1592,10 +1618,44 @@
       return { files, stripPrefix };
     }
 
-    function setBadge(id, ok, label) {
+    const badgeStatus = {
+      chkIndex: { ok: null, short: 'I', full: 'index.html', expanded: false },
+      chkManifest: { ok: null, short: 'M', full: 'manifest.json', expanded: false },
+      chkSw: { ok: null, short: 'W', full: 'service-worker', expanded: false }
+    };
+
+    function renderIndicatorBadge(id) {
       const el = $(id);
-      el.className = `badge ${ok ? 'pass' : 'warn'}`;
-      el.textContent = `${ok ? '✓' : '!'} ${label}`;
+      const st = badgeStatus[id];
+      if (!el || !st) return;
+      const statusCls = st.ok === true ? 'pass' : (st.ok === false ? 'warn' : '');
+      el.className = `badge ${statusCls}`.trim();
+      const prefix = st.ok === true ? '✓ ' : (st.ok === false ? '! ' : '');
+      const text = st.expanded ? `${prefix}${st.full}` : `${prefix}${st.short}`;
+      el.textContent = text;
+      el.title = `${st.full} (tap to ${st.expanded ? 'collapse' : 'expand'})`;
+    }
+
+    function setBadge(id, ok, label) {
+      const st = badgeStatus[id];
+      if (!st) return;
+      st.ok = Boolean(ok);
+      if (label) st.full = label;
+      renderIndicatorBadge(id);
+    }
+
+    function resetIndicatorBadges() {
+      for (const id of Object.keys(badgeStatus)) {
+        badgeStatus[id].ok = null;
+        badgeStatus[id].expanded = false;
+        renderIndicatorBadge(id);
+      }
+    }
+
+    function formatRepoVerTag(ver) {
+      const hasVer = Boolean(ver && String(ver).trim() && String(ver).trim() !== '—' && String(ver).trim() !== '…');
+      const label = hasVer ? String(ver).trim() : '—';
+      return `<span class="repo-ver${hasVer ? ' populated' : ''}">${label}</span>`;
     }
 
     // --- TAB 1: PWA PUSH ---
@@ -1652,12 +1712,7 @@
       $('pwaFileCountTag').textContent = '0 files';
       $('deployPwaBtn').disabled = true;
       $('clearPwaZipBtn').disabled = true;
-      ['chkIndex', 'chkManifest', 'chkSw'].forEach((id, idx) => {
-        const labels = ['index.html', 'manifest.json', 'service-worker'];
-        const el = $(id);
-        el.className = 'badge';
-        el.textContent = labels[idx];
-      });
+      resetIndicatorBadges();
       syncPwaButtonLabel();
       appendLog('pwaLogBox', 'Cleared staged PWA archive.');
     }
@@ -1920,7 +1975,7 @@
           <div class="repo-top">
             <div style="display:flex;align-items:center;gap:7px;">
               <span class="repo-name">${r.name}</span>
-              <span class="repo-ver">${r.version || '—'}</span>
+              ${formatRepoVerTag(r.version)}
             </div>
             <span class="pages-status">repo</span>
           </div>
@@ -2025,7 +2080,7 @@
           <div class="repo-top">
             <div style="display:flex;align-items:center;gap:7px;">
               <span class="repo-name">${r.name}</span>
-              <span class="repo-ver">${r.version || '—'}</span>
+              ${formatRepoVerTag(r.version)}
             </div>
             ${statusBadge}
           </div>
@@ -2252,7 +2307,7 @@
 
     // --- TAB 3: TOUCH-FRIENDLY FILE & FOLDER MANAGER ---
     function isRepoEmpty(r) {
-      return Boolean(r && !r.dry && Number(r.size || 0) === 0);
+      return Boolean(r && r._confirmedEmpty === true);
     }
 
     function syncDirRepoDropdown() {
@@ -2276,7 +2331,7 @@
           <div class="repo-top">
             <div style="display:flex;align-items:center;gap:7px;">
               <span class="repo-name">${r.name}</span>
-              <span class="repo-ver">${r.version || '—'}</span>
+              ${formatRepoVerTag(r.version)}
             </div>
             <span class="pages-status">${emptyRepo ? 'empty repo' : 'repo'}</span>
           </div>
@@ -2367,10 +2422,12 @@
           treeRes = await ghFetch(`/repos/${state.owner}/${repoName}/git/trees/${state.dirBranch}?recursive=1`);
         } catch (e) {
           if (e.status === 409 || e.status === 404) {
+            const targetRepo = state.repos.find((item) => item.name === repoName);
+            if (targetRepo) targetRepo._confirmedEmpty = true;
             state.dirItems = [];
             state.dirRepo = '';
             syncDirRepoDropdown();
-            appendLog('dirLogBox', `Repository "${repoName}" is empty and cannot be edited in Directory until files are pushed.`, 'err');
+            appendLog('dirLogBox', `Repository "${repoName}" has no commits or files yet and cannot be opened in Directory until files are pushed.`, 'err');
             renderDirectoryBrowser();
             return;
           }
@@ -2406,6 +2463,7 @@
             sha: ''
           });
         }
+        if (repoObj) repoObj._confirmedEmpty = false;
         state.dirItems = items;
         appendLog('dirLogBox', `Loaded ${items.filter((i) => i.type === 'file').length} files across ${folderSet.size} folders.`, 'ok');
         renderDirectoryBrowser();
@@ -3077,6 +3135,8 @@
     $('deployPwaBtn').addEventListener('click', deployPwa);
     $('clearPwaZipBtn').addEventListener('click', clearPwaZip);
     $('refreshReposBtn').addEventListener('click', loadRepos);
+    $('refreshRepoPickerBtn').addEventListener('click', loadRepos);
+    $('refreshDirReposBtn').addEventListener('click', loadRepos);
 
     const repoDz = $('repoDropzone');
     repoDz.addEventListener('click', () => $('repoZipInput').click());
@@ -3131,8 +3191,59 @@
       $('rememberCredsChk').checked = Boolean(saved || !state.token);
       openDialogEl($('connModal'));
     };
-    $('openConnBtn').addEventListener('click', openAuthModal);
-    $('connPill').addEventListener('click', openAuthModal);
+    ['chkIndex', 'chkManifest', 'chkSw'].forEach((id) => {
+      $(id).addEventListener('click', () => {
+        if (!badgeStatus[id]) return;
+        badgeStatus[id].expanded = !badgeStatus[id].expanded;
+        renderIndicatorBadge(id);
+      });
+    });
+
+    const toggleConnMenu = (e) => {
+      e.stopPropagation();
+      const pop = $('connMenuPopover');
+      const pill = $('connPill');
+      const isOpen = pop.style.display === 'block';
+      if (isOpen) {
+        pop.style.display = 'none';
+        pill.setAttribute('aria-expanded', 'false');
+        return;
+      }
+      const rect = pill.getBoundingClientRect();
+      pop.style.display = 'block';
+      pop.style.top = `${Math.min(window.innerHeight - 130, rect.bottom + 6)}px`;
+      pop.style.left = `${Math.max(10, Math.min(window.innerWidth - 205, rect.left))}px`;
+      $('connMenuDryBtn').textContent = state.connected ? 'Switch to Dry-Run' : 'Dry-Run Active';
+      $('connMenuDryBtn').disabled = !state.connected;
+      pill.setAttribute('aria-expanded', 'true');
+    };
+    $('connPill').addEventListener('click', toggleConnMenu);
+    $('connMenuAuthBtn').addEventListener('click', () => {
+      $('connMenuPopover').style.display = 'none';
+      $('connPill').setAttribute('aria-expanded', 'false');
+      openAuthModal();
+    });
+    $('connMenuRefreshBtn').addEventListener('click', async () => {
+      $('connMenuPopover').style.display = 'none';
+      $('connPill').setAttribute('aria-expanded', 'false');
+      await loadRepos();
+    });
+    $('connMenuDryBtn').addEventListener('click', () => {
+      $('connMenuPopover').style.display = 'none';
+      $('connPill').setAttribute('aria-expanded', 'false');
+      state.connected = false;
+      state.token = '';
+      updateConnUI();
+      loadRepos();
+      log('Switched to Dry-Run Mode.', 'info');
+    });
+    document.addEventListener('click', (e) => {
+      const pop = $('connMenuPopover');
+      if (pop && pop.style.display === 'block' && !pop.contains(e.target) && e.target !== $('connPill') && !$('connPill').contains(e.target)) {
+        pop.style.display = 'none';
+        $('connPill').setAttribute('aria-expanded', 'false');
+      }
+    });
     $('cancelConnBtn').addEventListener('click', () => closeDialogEl($('connModal')));
     $('forgetCredsBtn').addEventListener('click', () => {
       clearSavedCreds();
@@ -3204,6 +3315,8 @@
     (async () => {
       loadSettings();
       $('appVersionBadge').textContent = APP_VERSION;
+      $('appVersionBadge').classList.toggle('populated', Boolean(APP_VERSION && APP_VERSION.trim()));
+      resetIndicatorBadges();
       renderDirectoryBrowser();
       const saved = await loadEncryptedCreds();
       if (saved && saved.token) {
