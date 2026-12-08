@@ -662,7 +662,7 @@
         <div>
           <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
             <h1>PWA Kitchen</h1>
-            <span id="appVersionBadge" class="ver-badge">v8.1.11</span>
+            <span id="appVersionBadge" class="ver-badge">v8.1.14</span>
           </div>
           <span class="sub">GitHub Pages PWA Deployer, Repo Pusher &amp; Folder Studio</span>
         </div>
@@ -722,7 +722,7 @@
             <button id="pwaLiveOpenBtn" type="button" class="sm primary" style="display:none;">Open Live PWA</button>
           </div>
 
-          <div id="pwaLogBox" class="log">Ready in PWA Kitchen v8.1.11. Load a PWA .zip or open GitHub Auth.</div>
+          <div id="pwaLogBox" class="log">Ready in PWA Kitchen v8.1.14. Load a PWA .zip or open GitHub Auth.</div>
         </div>
 
         <div class="card">
@@ -835,7 +835,7 @@
 
     <div style="background:var(--bg);border:1px solid var(--border);border-radius:8px;padding:10px 12px;font-family:var(--mono);font-size:0.78rem;margin-bottom:12px;">
       <div>App Name: <strong>PWA Kitchen</strong></div>
-      <div>Build Version: <strong id="settingsVerText">v8.1.11</strong></div>
+      <div>Build Version: <strong id="settingsVerText">v8.1.14</strong></div>
       <div>Local Secret Cipher: <strong>AES-256-GCM (Web Crypto)</strong></div>
     </div>
 
@@ -952,7 +952,7 @@
   </dialog>
 
   <script>
-    const APP_VERSION = 'v8.1.12';
+    const APP_VERSION = 'v8.1.14';
     const STORAGE_KEY = 'pwa_kitchen_creds_enc_v1';
     const SETTINGS_KEY = 'pwa_kitchen_settings_v1';
     const LEGACY_KEYS = ['pwa_forge_github_creds_v2', 'pwa_forge_github_creds_v1'];
@@ -2001,6 +2001,7 @@
         }));
         renderRepos();
         renderRepoPushPicker();
+        syncDirRepoDropdown();
       } catch (e) {
         log(`Could not load repositories: ${e.message}`, 'err');
       }
@@ -2802,78 +2803,119 @@
       openDialogEl($('fsActionModal'));
     }
 
+    function createDirectoryFolder(rawName) {
+      if (!state.dirRepo) {
+        appendLog('dirLogBox', 'Select a repository before creating a folder.', 'err');
+        return false;
+      }
+      if (!Array.isArray(state.dirItems)) state.dirItems = [];
+
+      const folderName = String(rawName || '')
+        .trim()
+        .replace(/\\/g, '/')
+        .replace(/^\/+|\/+$/g, '')
+        .replace(/\/+/g, '/');
+      const parts = folderName.split('/');
+      if (!folderName || parts.some((part) => !part || part === '.' || part === '..')) {
+        appendLog('dirLogBox', 'Enter a valid folder name or relative folder path.', 'err');
+        return false;
+      }
+
+      const currentPath = String(state.dirCurrentPath || '').replace(/^\/+|\/+$/g, '');
+      const fullFolder = currentPath ? `${currentPath}/${folderName}` : folderName;
+      const folderParts = fullFolder.split('/');
+
+      if (state.dirItems.some((item) => item.path === fullFolder)) {
+        appendLog('dirLogBox', `An item already exists at "${fullFolder}".`, 'err');
+        return false;
+      }
+      for (let i = 1; i <= folderParts.length; i++) {
+        const path = folderParts.slice(0, i).join('/');
+        if (state.dirItems.some((item) => item.path === path && item.type === 'file')) {
+          appendLog('dirLogBox', `A file already exists at "${path}".`, 'err');
+          return false;
+        }
+      }
+
+      for (let i = 1; i <= folderParts.length; i++) {
+        const path = folderParts.slice(0, i).join('/');
+        if (!state.dirItems.some((item) => item.path === path && item.type === 'folder')) {
+          state.dirItems.push({
+            path,
+            name: folderParts[i - 1],
+            type: 'folder',
+            size: 0,
+            sha: ''
+          });
+        }
+      }
+
+      state.dirDirty = true;
+      $('commitDirBtn').disabled = false;
+      // Keep the containing folder expanded so the new folder is immediately visible.
+      if (currentPath) {
+        const open = new Set(state.dirOpenFolders || []);
+        open.add(currentPath);
+        state.dirOpenFolders = [...open];
+      }
+      appendLog('dirLogBox', `Added folder "${fullFolder}/".`, 'ok');
+      renderDirectoryBrowser();
+      return true;
+    }
+
     function applyFsModal() {
       const mode = state.fsModalMode;
       const target = state.fsModalTarget;
-      closeDialogEl($('fsActionModal'));
+      try {
+        if (mode === 'new-folder') {
+          const created = createDirectoryFolder($('fsNameInput').value);
+          if (created) closeDialogEl($('fsActionModal'));
+          return;
+        }
 
-      if (mode === 'new-folder') {
-        const folderName = $('fsNameInput').value.trim().replace(/\\/g, '/').replace(/^\/+|\/+$/g, '').replace(/\/+/g, '/');
-        if (!folderName || folderName.split('/').some((part) => !part || part === '.' || part === '..')) {
-          appendLog('dirLogBox', 'Enter a valid folder name or relative folder path.', 'err');
-          return;
-        }
-        const fullFolder = state.dirCurrentPath ? `${state.dirCurrentPath}/${folderName}` : folderName;
-        if (state.dirItems.some((i) => i.path === fullFolder)) {
-          appendLog('dirLogBox', `An item already exists at "${fullFolder}".`, 'err');
-          return;
-        }
-        const folderParts = fullFolder.split('/');
-        for (let i = 1; i <= folderParts.length; i++) {
-          const path = folderParts.slice(0, i).join('/');
-          if (state.dirItems.some((it) => it.path === path && it.type === 'file')) {
-            appendLog('dirLogBox', `A file already exists at "${path}".`, 'err');
+        closeDialogEl($('fsActionModal'));
+        if (mode === 'new-file') {
+          const fileName = $('fsNameInput').value.trim().replace(/\\/g, '/').replace(/^\/+|\/+$/g, '').replace(/\/+/g, '/');
+          if (!fileName || fileName.split('/').some((part) => !part || part === '.' || part === '..')) {
+            appendLog('dirLogBox', 'Enter a valid file name or relative file path.', 'err');
             return;
           }
-        }
-        for (let i = 1; i <= folderParts.length; i++) {
-          const path = folderParts.slice(0, i).join('/');
-          if (!state.dirItems.some((it) => it.path === path && it.type === 'folder')) {
-            state.dirItems.push({ path, name: folderParts[i - 1], type: 'folder', size: 0, sha: '' });
+          const fullPath = state.dirCurrentPath ? `${state.dirCurrentPath}/${fileName}` : fileName;
+          const pathParts = fullPath.split('/');
+          const fileParentConflict = pathParts.slice(1, -1).some((_, index) => {
+            const parentPath = pathParts.slice(0, index + 1).join('/');
+            return state.dirItems.some((it) => it.path === parentPath && it.type === 'file');
+          });
+          if (fileParentConflict) {
+            appendLog('dirLogBox', 'A parent path is already a file.', 'err');
+            return;
           }
+          if (state.dirItems.some((i) => i.path === fullPath && i.type === 'folder')) {
+            appendLog('dirLogBox', `A folder already exists at "${fullPath}".`, 'err');
+            return;
+          }
+          const bytes = new TextEncoder().encode($('fsContentInput').value || '');
+          state.dirItems = state.dirItems.filter((i) => !(i.type === 'file' && i.path === fullPath));
+          state.dirItems.push({
+            path: fullPath,
+            name: fullPath.split('/').pop(),
+            type: 'file',
+            size: bytes.length,
+            sha: '',
+            contentBytes: bytes
+          });
+          state.dirDirty = true;
+          $('commitDirBtn').disabled = false;
+          appendLog('dirLogBox', `Added file "${fullPath}" (${bytes.length} B).`, 'ok');
+          renderDirectoryBrowser();
+        } else if (mode === 'rename' && target) {
+          renameDirItem(target, $('fsNameInput').value);
+        } else if (mode === 'move' && target) {
+          moveItemToFolder(target, $('fsDestSelect').value);
         }
-        state.dirDirty = true;
-        $('commitDirBtn').disabled = false;
-        appendLog('dirLogBox', `Added folder "${fullFolder}/".`, 'ok');
-        renderDirectoryBrowser();
-      } else if (mode === 'new-file') {
-        const fileName = $('fsNameInput').value.trim().replace(/\\/g, '/').replace(/^\/+|\/+$/g, '').replace(/\/+/g, '/');
-        if (!fileName || fileName.split('/').some((part) => !part || part === '.' || part === '..')) {
-          appendLog('dirLogBox', 'Enter a valid file name or relative file path.', 'err');
-          return;
-        }
-        const fullPath = state.dirCurrentPath ? `${state.dirCurrentPath}/${fileName}` : fileName;
-        const pathParts = fullPath.split('/');
-        const fileParentConflict = pathParts.slice(1, -1).some((_, index) => {
-          const parentPath = pathParts.slice(0, index + 1).join('/');
-          return state.dirItems.some((it) => it.path === parentPath && it.type === 'file');
-        });
-        if (fileParentConflict) {
-          appendLog('dirLogBox', 'A parent path is already a file.', 'err');
-          return;
-        }
-        if (state.dirItems.some((i) => i.path === fullPath && i.type === 'folder')) {
-          appendLog('dirLogBox', `A folder already exists at "${fullPath}".`, 'err');
-          return;
-        }
-        const bytes = new TextEncoder().encode($('fsContentInput').value || '');
-        state.dirItems = state.dirItems.filter((i) => !(i.type === 'file' && i.path === fullPath));
-        state.dirItems.push({
-          path: fullPath,
-          name: fullPath.split('/').pop(),
-          type: 'file',
-          size: bytes.length,
-          sha: '',
-          contentBytes: bytes
-        });
-        state.dirDirty = true;
-        $('commitDirBtn').disabled = false;
-        appendLog('dirLogBox', `Added file "${fullPath}" (${bytes.length} B).`, 'ok');
-        renderDirectoryBrowser();
-      } else if (mode === 'rename' && target) {
-        renameDirItem(target, $('fsNameInput').value);
-      } else if (mode === 'move' && target) {
-        moveItemToFolder(target, $('fsDestSelect').value);
+      } catch (error) {
+        console.error('Directory action failed:', error);
+        appendLog('dirLogBox', `Directory action failed: ${error && error.message ? error.message : error}`, 'err');
       }
     }
 
