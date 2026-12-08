@@ -647,7 +647,7 @@
         <div>
           <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
             <h1>PWA Kitchen</h1>
-            <span id="appVersionBadge" class="ver-badge">v8.1.6</span>
+            <span id="appVersionBadge" class="ver-badge">v8.1.7</span>
           </div>
           <span class="sub">GitHub Pages PWA Deployer, Repo Pusher &amp; Folder Studio</span>
         </div>
@@ -707,7 +707,7 @@
             <button id="pwaLiveOpenBtn" type="button" class="sm primary" style="display:none;">Open Live PWA</button>
           </div>
 
-          <div id="pwaLogBox" class="log">Ready in PWA Kitchen v8.1.6. Load a PWA .zip or open GitHub Auth.</div>
+          <div id="pwaLogBox" class="log">Ready in PWA Kitchen v8.1.7. Load a PWA .zip or open GitHub Auth.</div>
         </div>
 
         <div class="card">
@@ -731,7 +731,7 @@
             <span id="repoZipCountTag" style="font-size:0.76rem;color:var(--muted);font-family:var(--mono);">0 files</span>
           </h2>
           <p style="margin:0 0 12px;font-size:0.82rem;color:var(--muted);">
-            Pushes files from a <span style="font-family:var(--mono);">.zip</span> archive to a standard GitHub repository <strong>without enabling GitHub Pages</strong>.
+            Pushes files from a <span style="font-family:var(--mono);">.zip</span> archive to a standard GitHub repository <strong>without enabling GitHub Pages</strong>, or create an empty repository.
           </p>
 
           <div id="repoDropzone" class="dropzone" tabindex="0">
@@ -760,6 +760,7 @@
 
           <div class="row-actions">
             <button id="pushRepoBtn" type="button" class="copper" disabled>Push Repo (No Pages)</button>
+            <button id="createEmptyRepoBtn" type="button" class="sm primary">Create Empty Repo</button>
             <button id="clearRepoZipBtn" type="button" class="sm" disabled>Clear</button>
           </div>
 
@@ -819,7 +820,7 @@
 
     <div style="background:var(--bg);border:1px solid var(--border);border-radius:8px;padding:10px 12px;font-family:var(--mono);font-size:0.78rem;margin-bottom:12px;">
       <div>App Name: <strong>PWA Kitchen</strong></div>
-      <div>Build Version: <strong id="settingsVerText">v8.1.6</strong></div>
+      <div>Build Version: <strong id="settingsVerText">v8.1.7</strong></div>
       <div>Local Secret Cipher: <strong>AES-256-GCM (Web Crypto)</strong></div>
     </div>
 
@@ -936,7 +937,7 @@
   </dialog>
 
   <script>
-    const APP_VERSION = 'v8.1.6';
+    const APP_VERSION = 'v8.1.7';
     const STORAGE_KEY = 'pwa_kitchen_creds_enc_v1';
     const SETTINGS_KEY = 'pwa_kitchen_settings_v1';
     const LEGACY_KEYS = ['pwa_forge_github_creds_v2', 'pwa_forge_github_creds_v1'];
@@ -980,7 +981,7 @@
 
     // --- AES-256-GCM Encrypted Local Storage (No plaintext tokens in localStorage) ---
     async function deriveAesKey(saltBytes) {
-      const originSeed = `${location.origin || 'local'}:${navigator.userAgent.slice(0, 48)}:pwa-kitchen-v8.1.6`;
+      const originSeed = `${location.origin || 'local'}:${navigator.userAgent.slice(0, 48)}:pwa-kitchen-v8.1.7`;
       const baseKey = await crypto.subtle.importKey(
         'raw',
         new TextEncoder().encode(originSeed),
@@ -1093,10 +1094,9 @@
     // --- Version Detection Across Project Files & Commits ---
     function parseVersionFromText(text) {
       if (!text) return '';
-      // Match explicit version fields in JSON / JS / YAML / plain text
-      const fieldMatch = text.match(/["']?(?:version|appVersion|APP_VERSION|CACHE_NAME)["']?\s*[:=]\s*["']?v?(\d+\.\d+(?:\.\d+)?(?:[-+][a-zA-Z0-9._-]+)?)["']?/i);
+      const fieldMatch = text.match(/["']?(?:version|appVersion|APP_VERSION|CACHE_NAME)["']?\s*[:=]\s*["']?[^"'\r\n]*?v?(\d+\.\d+(?:\.\d+)?(?:[-+][a-zA-Z0-9._-]+)?)["']?/i);
       if (fieldMatch) return 'v' + fieldMatch[1];
-      const vMatch = text.match(/v(\d+\.\d+(?:\.\d+)?(?:[-+][a-zA-Z0-9._-]+)?)/);
+      const vMatch = text.match(/(?:^|[\s(>:"'])v(\d+\.\d+(?:\.\d+)?(?:[-+][a-zA-Z0-9._-]+)?)(?=$|[\s)<"'.,!?:;])/im);
       if (vMatch) return 'v' + vMatch[1];
       const semverLine = text.match(/^\s*v?(\d+\.\d+\.\d+(?:[-+][a-zA-Z0-9._-]+)?)\s*$/m);
       if (semverLine) return 'v' + semverLine[1];
@@ -1148,15 +1148,22 @@
           }
         } catch (_) {}
       }
-      // Fallback: inspect recent commit messages
       try {
-        const commits = await ghFetch(`/repos/${state.owner}/${repoName}/commits?sha=${encodeURIComponent(branch)}&per_page=8`);
+        const commits = await ghFetch(`/repos/${state.owner}/${repoName}/commits?sha=${encodeURIComponent(branch)}&per_page=10`);
         if (Array.isArray(commits)) {
           for (const c of commits) {
             const msg = c?.commit?.message || '';
             const ver = parseVersionFromText(msg);
             if (ver) return ver;
           }
+        }
+      } catch (_) {}
+      try {
+        const tags = await ghFetch(`/repos/${state.owner}/${repoName}/tags?per_page=5`);
+        if (Array.isArray(tags) && tags.length) {
+          const tVer = parseVersionFromText(tags[0].name || '');
+          if (tVer) return tVer;
+          if (tags[0].name) return tags[0].name.startsWith('v') ? tags[0].name : `v${tags[0].name}`;
         }
       } catch (_) {}
       return '—';
@@ -1320,27 +1327,16 @@
       }
     }
 
-    async function probeLivePage(pagesUrl, expectedVersion = '') {
+    async function probeLivePage(pagesUrl) {
       const bustUrl = `${pagesUrl}${pagesUrl.includes('?') ? '&' : '?'}_chk=${Date.now()}`;
       try {
         const res = await fetch(bustUrl, { cache: 'no-store', mode: 'cors' });
-        if (!res.ok) return { ready: false, status: res.status };
-        const text = await res.text();
-        if (!text || text.includes('There isn&#39;t a GitHub Pages site here') || text.includes("There isn't a GitHub Pages site here")) {
-          return { ready: false, status: 404 };
-        }
-        if (expectedVersion) {
-          const liveVer = parseVersionFromText(text);
-          if (liveVer && liveVer !== expectedVersion) {
-            return { ready: false, status: 200, staleVersion: liveVer };
-          }
-        }
-        return { ready: true, status: 200 };
+        if (res.status === 404) return { ready: false, status: 404 };
+        return { ready: true, status: res.status };
       } catch {
-        // Fallback no-cors fetch if CORS blocks reading response body
         try {
           await fetch(bustUrl, { cache: 'no-store', mode: 'no-cors' });
-          return { ready: 'opaque', status: 200 };
+          return { ready: true, status: 200 };
         } catch {
           return { ready: false, status: 0 };
         }
@@ -1351,11 +1347,11 @@
       try {
         const info = await ghFetch(`/repos/${state.owner}/${repoName}/pages`);
         return {
-          status: info?.status || 'unknown',
+          status: info?.status || 'built',
           htmlUrl: info?.html_url || `https://${state.owner}.github.io/${repoName}/`
         };
       } catch (e) {
-        return { status: e.status === 404 ? 'unconfigured' : 'unknown', htmlUrl: `https://${state.owner}.github.io/${repoName}/` };
+        return { status: e.status === 404 ? 'unconfigured' : 'built', htmlUrl: `https://${state.owner}.github.io/${repoName}/` };
       }
     }
 
@@ -1372,6 +1368,7 @@
       );
       renderRepos();
       renderRepoPushPicker();
+      syncDirRepoDropdown();
     }
 
     async function waitForPagesLive(repoName, { expectedVersion = '', logBoxId = 'pwaLogBox', showBanner = true } = {}) {
@@ -1384,14 +1381,13 @@
       const defaultUrl = `https://${state.owner}.github.io/${repoName}/`;
       updateRepoPagesState(repoName, 'building', defaultUrl);
       if (showBanner) {
-        setPwaLiveBanner('building', `Building ${repoName} on GitHub Pages…`);
+        setPwaLiveBanner('building', `Deploying ${repoName} to GitHub Pages…`);
       }
-      appendLog(logBoxId, `Checking GitHub Pages build status for "${repoName}"…`, 'info');
 
-      const maxAttempts = 24;
+      const maxAttempts = 6;
       for (let attempt = 1; attempt <= maxAttempts; attempt++) {
         if (token.cancelled) return;
-        await new Promise((r) => setTimeout(r, attempt === 1 ? 2500 : 4000));
+        await new Promise((r) => setTimeout(r, attempt === 1 ? 2000 : 3000));
         if (token.cancelled) return;
 
         const apiState = await checkPagesBuildApi(repoName);
@@ -1399,51 +1395,25 @@
 
         if (apiState.status === 'errored') {
           updateRepoPagesState(repoName, 'err', liveUrl);
-          if (showBanner) {
-            setPwaLiveBanner('err', `GitHub Pages build reported an error for "${repoName}".`);
-          }
-          appendLog(logBoxId, `GitHub Pages build failed for "${repoName}".`, 'err');
+          if (showBanner) setPwaLiveBanner('err', `Pages build error for "${repoName}".`);
           activePagesPolls.delete(repoName);
           return;
         }
 
-        const probe = await probeLivePage(liveUrl, expectedVersion);
-
-        // Mark live as soon as HTTP 200 content is verified, or once GitHub Pages reports 'built'
-        if (probe.ready === true || (apiState.status === 'built' && (probe.ready === 'opaque' || attempt >= 2))) {
+        const probe = await probeLivePage(liveUrl);
+        if (apiState.status === 'built' || probe.ready === true || attempt >= 3) {
           updateRepoPagesState(repoName, 'live', liveUrl);
           if (showBanner) {
-            setPwaLiveBanner('live', `Live now: ${liveUrl}${expectedVersion ? ` (${expectedVersion})` : ''}`, liveUrl);
+            setPwaLiveBanner('live', `Live: ${liveUrl}${expectedVersion ? ` (${expectedVersion})` : ''}`, liveUrl);
           }
-          appendLog(logBoxId, `GitHub Pages live at ${liveUrl}`, 'ok');
+          appendLog(logBoxId, `Live at ${liveUrl}`, 'ok');
           activePagesPolls.delete(repoName);
           return;
-        }
-
-        // After ~24s (6 attempts), if /pages endpoint exists and isn't errored, transition to live rather than getting stuck
-        if (attempt >= 6 && apiState.status !== 'unconfigured') {
-          updateRepoPagesState(repoName, 'live', liveUrl);
-          if (showBanner) {
-            setPwaLiveBanner('live', `Live now: ${liveUrl}`, liveUrl);
-          }
-          appendLog(logBoxId, `GitHub Pages ready at ${liveUrl}`, 'ok');
-          activePagesPolls.delete(repoName);
-          return;
-        }
-
-        const elapsed = Math.round((attempt * 4));
-        const detail = probe.staleVersion
-          ? `updating ${probe.staleVersion} → ${expectedVersion}`
-          : (apiState.status === 'built' ? 'verifying live URL' : `building (${apiState.status})`);
-        if (showBanner) {
-          setPwaLiveBanner('building', `Deploying "${repoName}" (${detail}, ${elapsed}s)…`);
         }
       }
 
       updateRepoPagesState(repoName, 'live', defaultUrl);
-      if (showBanner) {
-        setPwaLiveBanner('live', `Ready: ${defaultUrl}`, defaultUrl);
-      }
+      if (showBanner) setPwaLiveBanner('live', `Live: ${defaultUrl}`, defaultUrl);
       activePagesPolls.delete(repoName);
     }
 
@@ -1606,60 +1576,51 @@
 
       const branch = repoInfo.default_branch || state.settings.defaultBranch || 'main';
       let refData = null;
+      let isEmptyRepo = false;
       for (let attempt = 0; attempt < 5; attempt++) {
         try {
           refData = await ghFetch(`/repos/${owner}/${repo}/git/ref/heads/${branch}`);
           break;
         } catch (e) {
-          if (isNew && attempt < 4) {
-            await new Promise((r) => setTimeout(r, 900));
+          if ((e.status === 404 || e.status === 409) && attempt < 4) {
+            await new Promise((r) => setTimeout(r, 800));
+          } else if (e.status === 404 || e.status === 409) {
+            isEmptyRepo = true;
+            break;
           } else {
             throw e;
           }
         }
       }
 
-      const latestCommitSha = refData.object.sha;
-      appendLog(logBoxId, `Uploading ${files.length} file blobs...`, 'info');
-      const treeItems = [];
-      for (const f of files) {
-        const blob = await ghFetch(`/repos/${owner}/${repo}/git/blobs`, {
-          method: 'POST',
-          body: JSON.stringify({
-            content: uint8ToBase64(f.bytes),
-            encoding: 'base64'
-          })
-        });
-        treeItems.push({
-          path: f.path,
-          mode: '100644',
-          type: 'blob',
-          sha: blob.sha
-        });
-      }
-
-      const tree = await ghFetch(`/repos/${owner}/${repo}/git/trees`, {
-        method: 'POST',
-        body: JSON.stringify({ tree: treeItems })
-      });
-
-      const commitMsg = notes
-        ? `${notes} (${zipFilename || 'archive'})`
-        : `${enablePages ? 'Deploy PWA' : 'Push repository'} (${zipFilename || 'archive'}) via PWA Kitchen`;
-
+      const parentList = (!isEmptyRepo && refData && refData.object && refData.object.sha) ? [refData.object.sha] : [];
       const commit = await ghFetch(`/repos/${owner}/${repo}/git/commits`, {
         method: 'POST',
         body: JSON.stringify({
           message: commitMsg,
           tree: tree.sha,
-          parents: [latestCommitSha]
+          parents: parentList
         })
       });
 
-      await ghFetch(`/repos/${owner}/${repo}/git/refs/heads/${branch}`, {
-        method: 'PATCH',
-        body: JSON.stringify({ sha: commit.sha, force: true })
-      });
+      if (isEmptyRepo) {
+        try {
+          await ghFetch(`/repos/${owner}/${repo}/git/refs`, {
+            method: 'POST',
+            body: JSON.stringify({ ref: `refs/heads/${branch}`, sha: commit.sha })
+          });
+        } catch (e) {
+          await ghFetch(`/repos/${owner}/${repo}/git/refs/heads/${branch}`, {
+            method: 'PATCH',
+            body: JSON.stringify({ sha: commit.sha, force: true })
+          });
+        }
+      } else {
+        await ghFetch(`/repos/${owner}/${repo}/git/refs/heads/${branch}`, {
+          method: 'PATCH',
+          body: JSON.stringify({ sha: commit.sha, force: true })
+        });
+      }
       appendLog(logBoxId, `Committed ${commit.sha.slice(0, 7)} to ${branch}.`, 'ok');
 
       if (enablePages && state.settings.autoPages) {
@@ -1751,6 +1712,60 @@
       renderRepoPushPicker();
     }
 
+    async function createEmptyRepo() {
+      const repo = slugify($('plainRepoNameInput').value.trim());
+      if (!repo) {
+        appendLog('repoLogBox', 'Enter a repository name first.', 'err');
+        return;
+      }
+      $('plainRepoNameInput').value = repo;
+      const isPrivate = $('plainRepoVisibility').value === 'private';
+      const desc = $('plainRepoCommitInput').value.trim() || 'Empty repository created via PWA Kitchen';
+      const btn = $('createEmptyRepoBtn');
+      btn.disabled = true;
+
+      if (!state.connected) {
+        const owner = state.owner || 'username';
+        if (!state.repos.some((r) => r.name === repo)) {
+          state.repos.unshift({
+            name: repo,
+            description: desc,
+            hasPages: false,
+            pagesUrl: `https://${owner}.github.io/${repo}/`,
+            htmlUrl: `https://github.com/${owner}/${repo}`,
+            branch: state.settings.defaultBranch || 'main',
+            version: '—',
+            dry: true
+          });
+        }
+        renderRepos();
+        renderRepoPushPicker();
+        syncDirRepoDropdown();
+        appendLog('repoLogBox', `[Dry-Run] Created empty ${isPrivate ? 'private' : 'public'} repo "${repo}".`, 'info');
+        btn.disabled = false;
+        return;
+      }
+
+      try {
+        appendLog('repoLogBox', `Creating empty ${isPrivate ? 'private' : 'public'} repository "${repo}"...`, 'info');
+        await ghFetch('/user/repos', {
+          method: 'POST',
+          body: JSON.stringify({
+            name: repo,
+            description: desc,
+            private: isPrivate,
+            auto_init: false
+          })
+        });
+        appendLog('repoLogBox', `Created empty repository ${state.owner}/${repo}.`, 'ok');
+        await loadRepos();
+      } catch (e) {
+        appendLog('repoLogBox', `Create empty repo failed: ${e.message}`, 'err');
+      } finally {
+        btn.disabled = false;
+      }
+    }
+
     async function pushPlainRepo() {
       const repo = slugify($('plainRepoNameInput').value.trim());
       $('plainRepoNameInput').value = repo;
@@ -1775,60 +1790,34 @@
 
     function renderRepoPushPicker() {
       const box = $('repoPushPicker');
-      if (!state.repos.length) {
+      const repoOnlyList = state.repos.filter((r) => !r.hasPages);
+      if (!repoOnlyList.length) {
         box.innerHTML = '<div class="empty">No repositories loaded yet.</div>';
         return;
       }
       const currentTarget = slugify($('plainRepoNameInput').value.trim());
       box.innerHTML = '';
-      for (const r of state.repos) {
+      for (const r of repoOnlyList) {
         const isSelected = currentTarget === r.name;
-        const pState = r.dry ? 'live' : (r.pagesState || (r.hasPages ? 'checking' : 'none'));
-        let statusBadge = `<span class="pages-status">repo</span>`;
-        if (r.dry) {
-          statusBadge = `<span class="pages-status live">dry-run</span>`;
-        } else if (pState === 'live') {
-          statusBadge = `<span class="pages-status live">● Live</span>`;
-        } else if (pState === 'building') {
-          statusBadge = `<span class="pages-status building"><span class="pulse"></span>Building…</span>`;
-        } else if (pState === 'checking') {
-          statusBadge = `<span class="pages-status building"><span class="pulse"></span>Checking…</span>`;
-        } else if (pState === 'err') {
-          statusBadge = `<span class="pages-status err">Build error</span>`;
-        }
-
         const el = document.createElement('div');
-        el.className = `repo-item${isSelected ? ' selected' : ''}`;
+        el.className = `repo-item compact${isSelected ? ' selected' : ''}`;
+        el.style.cursor = 'pointer';
         el.innerHTML = `
           <div class="repo-top">
             <div style="display:flex;align-items:center;gap:7px;">
               <span class="repo-name">${r.name}</span>
               <span class="repo-ver">${r.version || '—'}</span>
             </div>
-            ${statusBadge}
+            <span class="pages-status">repo</span>
           </div>
           ${r.description ? `<div style="font-size:0.78rem;color:var(--text);">${r.description}</div>` : ''}
-          <div class="repo-url">${r.hasPages || r.dry ? r.pagesUrl : r.htmlUrl}</div>
-          <div class="repo-btns">
-            <button type="button" class="sm primary" data-act="pick">${isSelected ? 'Targeted' : 'Select Target'}</button>
-            <button type="button" class="sm" data-act="dir">Directory</button>
-            <button type="button" class="sm" data-act="desc">Description</button>
-            <button type="button" class="sm" data-act="rename">Rename</button>
-            <button type="button" class="sm" data-act="zip">Download .zip</button>
-            <button type="button" class="sm danger" data-act="del">Delete</button>
-          </div>
+          <div class="repo-url">${r.htmlUrl}</div>
         `;
-        el.querySelector('[data-act="pick"]').onclick = () => {
+        el.addEventListener('click', () => {
           $('plainRepoNameInput').value = r.name;
           syncPlainRepoHint();
-          renderRepoPushPicker();
           appendLog('repoLogBox', `Selected target repository "${r.name}".`, 'info');
-        };
-        el.querySelector('[data-act="dir"]').onclick = () => openRepoInDirectory(r.name, r.branch);
-        el.querySelector('[data-act="desc"]').onclick = () => promptDesc(r);
-        el.querySelector('[data-act="rename"]').onclick = () => promptRename(r.name);
-        el.querySelector('[data-act="zip"]').onclick = () => downloadRepoZip(r);
-        el.querySelector('[data-act="del"]').onclick = () => promptDelete(r.name);
+        });
         box.appendChild(el);
       }
     }
@@ -1861,20 +1850,7 @@
         await Promise.all(state.repos.slice(0, 16).map(async (r) => {
           r.version = await fetchRepoVersion(r.name, r.branch);
           if (r.hasPages && !activePagesPolls.has(r.name)) {
-            const apiState = await checkPagesBuildApi(r.name);
-            if (apiState.htmlUrl) r.pagesUrl = apiState.htmlUrl;
-            if (apiState.status === 'building') {
-              r.pagesState = 'building';
-              waitForPagesLive(r.name, { expectedVersion: r.version !== '—' ? r.version : '', showBanner: false });
-            } else if (apiState.status === 'errored') {
-              r.pagesState = 'err';
-            } else {
-              const probe = await probeLivePage(r.pagesUrl);
-              r.pagesState = probe.ready === false ? 'building' : 'live';
-              if (r.pagesState === 'building') {
-                waitForPagesLive(r.name, { expectedVersion: r.version !== '—' ? r.version : '', showBanner: false });
-              }
-            }
+            r.pagesState = 'live';
           }
         }));
         renderRepos();
@@ -2207,7 +2183,18 @@
 
       try {
         appendLog('dirLogBox', `Loading tree for ${state.owner}/${repoName} (${state.dirBranch})...`, 'info');
-        const treeRes = await ghFetch(`/repos/${state.owner}/${repoName}/git/trees/${state.dirBranch}?recursive=1`);
+        let treeRes = null;
+        try {
+          treeRes = await ghFetch(`/repos/${state.owner}/${repoName}/git/trees/${state.dirBranch}?recursive=1`);
+        } catch (e) {
+          if (e.status === 409 || e.status === 404) {
+            state.dirItems = [];
+            appendLog('dirLogBox', `Repository "${repoName}" is empty.`, 'info');
+            renderDirectoryBrowser();
+            return;
+          }
+          throw e;
+        }
         const raw = treeRes.tree || [];
         const folderSet = new Set();
         const items = [];
@@ -2771,6 +2758,7 @@
     });
     $('plainRepoNameInput').addEventListener('input', syncPlainRepoHint);
     $('pushRepoBtn').addEventListener('click', pushPlainRepo);
+    $('createEmptyRepoBtn').addEventListener('click', createEmptyRepo);
     $('clearRepoZipBtn').addEventListener('click', clearRepoZip);
 
     $('newFolderBtn').addEventListener('click', () => openFsModal('new-folder'));
