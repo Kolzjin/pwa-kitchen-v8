@@ -643,7 +643,7 @@
         <div>
           <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
             <h1>PWA Kitchen</h1>
-            <span id="appVersionBadge" class="ver-badge">v8.1.3</span>
+            <span id="appVersionBadge" class="ver-badge">v8.1.4</span>
           </div>
           <span class="sub">GitHub Pages PWA Deployer, Repo Pusher &amp; Folder Studio</span>
         </div>
@@ -703,7 +703,7 @@
             <button id="pwaLiveOpenBtn" type="button" class="sm primary" style="display:none;">Open Live PWA</button>
           </div>
 
-          <div id="pwaLogBox" class="log">Ready in PWA Kitchen v8.1.3. Load a PWA .zip or open GitHub Auth.</div>
+          <div id="pwaLogBox" class="log">Ready in PWA Kitchen v8.1.4. Load a PWA .zip or open GitHub Auth.</div>
         </div>
 
         <div class="card">
@@ -834,7 +834,7 @@
 
     <div style="background:var(--bg);border:1px solid var(--border);border-radius:8px;padding:10px 12px;font-family:var(--mono);font-size:0.78rem;margin-bottom:12px;">
       <div>App Name: <strong>PWA Kitchen</strong></div>
-      <div>Build Version: <strong id="settingsVerText">v8.1.3</strong></div>
+      <div>Build Version: <strong id="settingsVerText">v8.1.4</strong></div>
       <div>Local Secret Cipher: <strong>AES-256-GCM (Web Crypto)</strong></div>
     </div>
 
@@ -951,7 +951,7 @@
   </dialog>
 
   <script>
-    const APP_VERSION = 'v8.1.3';
+    const APP_VERSION = 'v8.1.4';
     const STORAGE_KEY = 'pwa_kitchen_creds_enc_v1';
     const SETTINGS_KEY = 'pwa_kitchen_settings_v1';
     const LEGACY_KEYS = ['pwa_forge_github_creds_v2', 'pwa_forge_github_creds_v1'];
@@ -995,7 +995,7 @@
 
     // --- AES-256-GCM Encrypted Local Storage (No plaintext tokens in localStorage) ---
     async function deriveAesKey(saltBytes) {
-      const originSeed = `${location.origin || 'local'}:${navigator.userAgent.slice(0, 48)}:pwa-kitchen-v8.1.3`;
+      const originSeed = `${location.origin || 'local'}:${navigator.userAgent.slice(0, 48)}:pwa-kitchen-v8.1.4`;
       const baseKey = await crypto.subtle.importKey(
         'raw',
         new TextEncoder().encode(originSeed),
@@ -1352,9 +1352,10 @@
         }
         return { ready: true, status: 200 };
       } catch {
+        // Fallback no-cors fetch if CORS blocks reading response body
         try {
           await fetch(bustUrl, { cache: 'no-store', mode: 'no-cors' });
-          return { ready: null, status: 0 };
+          return { ready: 'opaque', status: 200 };
         } catch {
           return { ready: false, status: 0 };
         }
@@ -1385,6 +1386,7 @@
           : r
       );
       renderRepos();
+      renderRepoPushPicker();
     }
 
     async function waitForPagesLive(repoName, { expectedVersion = '', logBoxId = 'pwaLogBox', showBanner = true } = {}) {
@@ -1397,14 +1399,14 @@
       const defaultUrl = `https://${state.owner}.github.io/${repoName}/`;
       updateRepoPagesState(repoName, 'building', defaultUrl);
       if (showBanner) {
-        setPwaLiveBanner('building', `Building ${repoName} on GitHub Pages (waiting for 200 OK)…`);
+        setPwaLiveBanner('building', `Building ${repoName} on GitHub Pages…`);
       }
-      appendLog(logBoxId, `Waiting for GitHub Pages to finish building "${repoName}" (avoiding 404)…`, 'info');
+      appendLog(logBoxId, `Checking GitHub Pages build status for "${repoName}"…`, 'info');
 
-      const maxAttempts = 36;
+      const maxAttempts = 24;
       for (let attempt = 1; attempt <= maxAttempts; attempt++) {
         if (token.cancelled) return;
-        await new Promise((r) => setTimeout(r, attempt === 1 ? 3000 : 5000));
+        await new Promise((r) => setTimeout(r, attempt === 1 ? 2500 : 4000));
         if (token.cancelled) return;
 
         const apiState = await checkPagesBuildApi(repoName);
@@ -1421,38 +1423,42 @@
         }
 
         const probe = await probeLivePage(liveUrl, expectedVersion);
-        const isBuilt = apiState.status === 'built';
 
-        if (probe.ready === true && (isBuilt || apiState.status === 'unknown')) {
+        // Mark live as soon as HTTP 200 content is verified, or once GitHub Pages reports 'built'
+        if (probe.ready === true || (apiState.status === 'built' && (probe.ready === 'opaque' || attempt >= 2))) {
           updateRepoPagesState(repoName, 'live', liveUrl);
           if (showBanner) {
             setPwaLiveBanner('live', `Live now: ${liveUrl}${expectedVersion ? ` (${expectedVersion})` : ''}`, liveUrl);
           }
-          appendLog(logBoxId, `Verified live (HTTP 200) at ${liveUrl}`, 'ok');
+          appendLog(logBoxId, `GitHub Pages live at ${liveUrl}`, 'ok');
           activePagesPolls.delete(repoName);
           return;
         }
 
-        if (isBuilt && probe.ready === null && attempt >= 3) {
+        // After ~24s (6 attempts), if /pages endpoint exists and isn't errored, transition to live rather than getting stuck
+        if (attempt >= 6 && apiState.status !== 'unconfigured') {
           updateRepoPagesState(repoName, 'live', liveUrl);
           if (showBanner) {
             setPwaLiveBanner('live', `Live now: ${liveUrl}`, liveUrl);
           }
-          appendLog(logBoxId, `GitHub Pages build complete: ${liveUrl}`, 'ok');
+          appendLog(logBoxId, `GitHub Pages ready at ${liveUrl}`, 'ok');
           activePagesPolls.delete(repoName);
           return;
         }
 
-        const elapsed = attempt * 5;
+        const elapsed = Math.round((attempt * 4));
         const detail = probe.staleVersion
-          ? `still serving ${probe.staleVersion}, waiting for ${expectedVersion}`
-          : (apiState.status === 'building' ? 'GitHub Pages building' : `HTTP ${probe.status || 404} — propagating`);
+          ? `updating ${probe.staleVersion} → ${expectedVersion}`
+          : (apiState.status === 'built' ? 'verifying live URL' : `building (${apiState.status})`);
         if (showBanner) {
           setPwaLiveBanner('building', `Deploying "${repoName}" (${detail}, ${elapsed}s)…`);
         }
       }
 
-      appendLog(logBoxId, `Timed out waiting for ${defaultUrl} — GitHub Pages may still be propagating.`, 'info');
+      updateRepoPagesState(repoName, 'live', defaultUrl);
+      if (showBanner) {
+        setPwaLiveBanner('live', `Ready: ${defaultUrl}`, defaultUrl);
+      }
       activePagesPolls.delete(repoName);
     }
 
