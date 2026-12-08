@@ -662,7 +662,7 @@
         <div>
           <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
             <h1>PWA Kitchen</h1>
-            <span id="appVersionBadge" class="ver-badge">v8.1.14</span>
+            <span id="appVersionBadge" class="ver-badge">v8.1.16</span>
           </div>
           <span class="sub">GitHub Pages PWA Deployer, Repo Pusher &amp; Folder Studio</span>
         </div>
@@ -722,7 +722,7 @@
             <button id="pwaLiveOpenBtn" type="button" class="sm primary" style="display:none;">Open Live PWA</button>
           </div>
 
-          <div id="pwaLogBox" class="log">Ready in PWA Kitchen v8.1.14. Load a PWA .zip or open GitHub Auth.</div>
+          <div id="pwaLogBox" class="log">Ready in PWA Kitchen v8.1.16. Load a PWA .zip or open GitHub Auth.</div>
         </div>
 
         <div class="card">
@@ -746,7 +746,7 @@
             <span id="repoZipCountTag" style="font-size:0.76rem;color:var(--muted);font-family:var(--mono);">0 files</span>
           </h2>
           <p style="margin:0 0 12px;font-size:0.82rem;color:var(--muted);">
-            Pushes files from a <span style="font-family:var(--mono);">.zip</span> archive to a standard GitHub repository <strong>without enabling GitHub Pages</strong>, or create an empty repository.
+            Pushes files from a <span style="font-family:var(--mono);">.zip</span> archive to a standard GitHub repository <strong>without enabling GitHub Pages</strong>.
           </p>
 
           <div id="repoDropzone" class="dropzone" tabindex="0">
@@ -775,7 +775,6 @@
 
           <div class="row-actions">
             <button id="pushRepoBtn" type="button" class="copper" disabled>Push Repo (No Pages)</button>
-            <button id="createEmptyRepoBtn" type="button" class="sm primary">Create Empty Repo</button>
             <button id="clearRepoZipBtn" type="button" class="sm" disabled>Clear</button>
           </div>
 
@@ -835,7 +834,7 @@
 
     <div style="background:var(--bg);border:1px solid var(--border);border-radius:8px;padding:10px 12px;font-family:var(--mono);font-size:0.78rem;margin-bottom:12px;">
       <div>App Name: <strong>PWA Kitchen</strong></div>
-      <div>Build Version: <strong id="settingsVerText">v8.1.14</strong></div>
+      <div>Build Version: <strong id="settingsVerText">v8.1.16</strong></div>
       <div>Local Secret Cipher: <strong>AES-256-GCM (Web Crypto)</strong></div>
     </div>
 
@@ -952,7 +951,20 @@
   </dialog>
 
   <script>
-    const APP_VERSION = 'v8.1.14';
+    const APP_VERSION = 'v8.1.16';
+    window.addEventListener('error', (ev) => {
+      const msg = ev?.message || ev?.error?.message || 'Unexpected runtime error';
+      try {
+        if (state && state.activeTab === 'dir') appendLog('dirLogBox', `Error: ${msg}`, 'err');
+      } catch (_) {}
+    });
+    window.addEventListener('unhandledrejection', (ev) => {
+      const reason = ev?.reason;
+      const msg = (reason && reason.message) ? reason.message : String(reason || 'Unhandled promise rejection');
+      try {
+        if (state && state.activeTab === 'dir') appendLog('dirLogBox', `Error: ${msg}`, 'err');
+      } catch (_) {}
+    });
     const STORAGE_KEY = 'pwa_kitchen_creds_enc_v1';
     const SETTINGS_KEY = 'pwa_kitchen_settings_v1';
     const LEGACY_KEYS = ['pwa_forge_github_creds_v2', 'pwa_forge_github_creds_v1'];
@@ -1722,6 +1734,29 @@
         }
       }
 
+      appendLog(logBoxId, `Uploading ${files.length} file blob${files.length === 1 ? '' : 's'}...`, 'info');
+      const treeEntries = [];
+      for (const f of files) {
+        const blob = await ghFetch(`/repos/${owner}/${repo}/git/blobs`, {
+          method: 'POST',
+          body: JSON.stringify({
+            content: uint8ToBase64(f.contentBytes),
+            encoding: 'base64'
+          })
+        });
+        treeEntries.push({
+          path: f.path,
+          mode: '100644',
+          type: 'blob',
+          sha: blob.sha
+        });
+      }
+
+      const tree = await ghFetch(`/repos/${owner}/${repo}/git/trees`, {
+        method: 'POST',
+        body: JSON.stringify({ tree: treeEntries })
+      });
+
       const parentList = (!isEmptyRepo && refData && refData.object && refData.object.sha) ? [refData.object.sha] : [];
       const commitMessage = (notes && notes.trim()) ? notes.trim() : `Push ${zipFilename || 'archive'} via PWA Kitchen`;
       const commit = await ghFetch(`/repos/${owner}/${repo}/git/commits`, {
@@ -1842,60 +1877,6 @@
       renderRepoPushPicker();
     }
 
-    async function createEmptyRepo() {
-      const repo = slugify($('plainRepoNameInput').value.trim());
-      if (!repo) {
-        appendLog('repoLogBox', 'Enter a repository name first.', 'err');
-        return;
-      }
-      $('plainRepoNameInput').value = repo;
-      const isPrivate = $('plainRepoVisibility').value === 'private';
-      const desc = $('plainRepoCommitInput').value.trim() || 'Empty repository created via PWA Kitchen';
-      const btn = $('createEmptyRepoBtn');
-      btn.disabled = true;
-
-      if (!state.connected) {
-        const owner = state.owner || 'username';
-        if (!state.repos.some((r) => r.name === repo)) {
-          state.repos.unshift({
-            name: repo,
-            description: desc,
-            hasPages: false,
-            pagesUrl: `https://${owner}.github.io/${repo}/`,
-            htmlUrl: `https://github.com/${owner}/${repo}`,
-            branch: state.settings.defaultBranch || 'main',
-            version: '—',
-            dry: true
-          });
-        }
-        renderRepos();
-        renderRepoPushPicker();
-        syncDirRepoDropdown();
-        appendLog('repoLogBox', `[Dry-Run] Created empty ${isPrivate ? 'private' : 'public'} repo "${repo}".`, 'info');
-        btn.disabled = false;
-        return;
-      }
-
-      try {
-        appendLog('repoLogBox', `Creating empty ${isPrivate ? 'private' : 'public'} repository "${repo}"...`, 'info');
-        await ghFetch('/user/repos', {
-          method: 'POST',
-          body: JSON.stringify({
-            name: repo,
-            description: desc,
-            private: isPrivate,
-            auto_init: false
-          })
-        });
-        appendLog('repoLogBox', `Created empty repository ${state.owner}/${repo}.`, 'ok');
-        await loadRepos();
-      } catch (e) {
-        appendLog('repoLogBox', `Create empty repo failed: ${e.message}`, 'err');
-      } finally {
-        btn.disabled = false;
-      }
-    }
-
     async function pushPlainRepo() {
       const repo = slugify($('plainRepoNameInput').value.trim());
       $('plainRepoNameInput').value = repo;
@@ -1987,6 +1968,7 @@
           pagesUrl: `https://${state.owner}.github.io/${r.name}/`,
           htmlUrl: r.html_url,
           branch: r.default_branch || 'main',
+          size: r.size || 0,
           version: '…'
         }));
         renderRepos();
@@ -2267,6 +2249,10 @@
     }
 
     // --- TAB 3: TOUCH-FRIENDLY FILE & FOLDER MANAGER ---
+    function isRepoEmpty(r) {
+      return Boolean(r && !r.dry && Number(r.size || 0) === 0);
+    }
+
     function syncDirRepoDropdown() {
       const grid = $('dirRepoCardGrid');
       if (!grid) return;
@@ -2277,18 +2263,20 @@
       }
       grid.innerHTML = '';
       for (const r of repoOnlyList) {
-        const active = state.dirRepo === r.name;
+        const emptyRepo = isRepoEmpty(r);
+        const active = !emptyRepo && state.dirRepo === r.name;
         const isMenuOpen = state.openDirCardMenu === r.name;
         const card = document.createElement('div');
         card.className = `repo-item compact${active ? ' selected' : ''}`;
-        card.style.cursor = 'pointer';
+        card.style.cursor = emptyRepo ? 'not-allowed' : 'pointer';
+        if (emptyRepo) card.style.opacity = '0.58';
         card.innerHTML = `
           <div class="repo-top">
             <div style="display:flex;align-items:center;gap:7px;">
               <span class="repo-name">${r.name}</span>
               <span class="repo-ver">${r.version || '—'}</span>
             </div>
-            <span class="pages-status">repo</span>
+            <span class="pages-status">${emptyRepo ? 'empty repo' : 'repo'}</span>
           </div>
           ${r.description ? `<div style="font-size:0.78rem;color:var(--text);">${r.description}</div>` : ''}
           <div class="repo-url">${r.htmlUrl}</div>
@@ -2305,6 +2293,10 @@
             syncDirRepoDropdown();
           },
           onTap: async () => {
+            if (emptyRepo) {
+              appendLog('dirLogBox', `Cannot open "${r.name}" in Directory because the repository is empty. Push files via Repo Push first.`, 'err');
+              return;
+            }
             state.dirRepo = r.name;
             state.dirBranch = r.branch || 'main';
             syncDirRepoDropdown();
@@ -2319,6 +2311,13 @@
     }
 
     async function openRepoInDirectory(repoName, branch = 'main') {
+      const repoObj = state.repos.find((r) => r.name === repoName);
+      if (isRepoEmpty(repoObj)) {
+        setTab('dir');
+        syncDirRepoDropdown();
+        appendLog('dirLogBox', `Cannot open "${repoName}" in Directory because the repository is empty.`, 'err');
+        return;
+      }
       state.dirRepo = repoName;
       state.dirBranch = branch || 'main';
       state.dirCurrentPath = '';
@@ -2367,7 +2366,9 @@
         } catch (e) {
           if (e.status === 409 || e.status === 404) {
             state.dirItems = [];
-            appendLog('dirLogBox', `Repository "${repoName}" is empty.`, 'info');
+            state.dirRepo = '';
+            syncDirRepoDropdown();
+            appendLog('dirLogBox', `Repository "${repoName}" is empty and cannot be edited in Directory until files are pushed.`, 'err');
             renderDirectoryBrowser();
             return;
           }
@@ -2751,6 +2752,11 @@
     }
 
     function openFsModal(mode, item = null) {
+      const activeRepoObj = state.repos.find((r) => r.name === state.dirRepo);
+      if (!state.dirRepo || isRepoEmpty(activeRepoObj)) {
+        appendLog('dirLogBox', 'Select a non-empty repository before editing its directory.', 'err');
+        return;
+      }
       state.fsModalMode = mode;
       state.fsModalTarget = item || state.dirSelectedItem;
       $('fsNameField').style.display = 'none';
@@ -2825,13 +2831,16 @@
       const fullFolder = currentPath ? `${currentPath}/${folderName}` : folderName;
       const folderParts = fullFolder.split('/');
 
-      if (state.dirItems.some((item) => item.path === fullFolder)) {
+      const safeItems = state.dirItems.filter((item) => item && typeof item.path === 'string');
+      state.dirItems = safeItems;
+
+      if (safeItems.some((item) => item.path === fullFolder)) {
         appendLog('dirLogBox', `An item already exists at "${fullFolder}".`, 'err');
         return false;
       }
       for (let i = 1; i <= folderParts.length; i++) {
         const path = folderParts.slice(0, i).join('/');
-        if (state.dirItems.some((item) => item.path === path && item.type === 'file')) {
+        if (safeItems.some((item) => item.path === path && item.type === 'file')) {
           appendLog('dirLogBox', `A file already exists at "${path}".`, 'err');
           return false;
         }
@@ -2839,7 +2848,7 @@
 
       for (let i = 1; i <= folderParts.length; i++) {
         const path = folderParts.slice(0, i).join('/');
-        if (!state.dirItems.some((item) => item.path === path && item.type === 'folder')) {
+        if (!safeItems.some((item) => item.path === path && item.type === 'folder')) {
           state.dirItems.push({
             path,
             name: folderParts[i - 1],
@@ -3081,7 +3090,6 @@
     });
     $('plainRepoNameInput').addEventListener('input', syncPlainRepoHint);
     $('pushRepoBtn').addEventListener('click', pushPlainRepo);
-    $('createEmptyRepoBtn').addEventListener('click', createEmptyRepo);
     $('clearRepoZipBtn').addEventListener('click', clearRepoZip);
 
     $('newFolderBtn').addEventListener('click', () => openFsModal('new-folder'));
