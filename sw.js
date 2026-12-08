@@ -1,4 +1,4 @@
-const CACHE_NAME = 'pwa-kitchen-v8.1.2';
+const CACHE_NAME = 'pwa-kitchen-v8.1.3';
 const APP_SHELL = [
   './',
   './index.html',
