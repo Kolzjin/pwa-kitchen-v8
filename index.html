@@ -326,6 +326,10 @@
       flex-direction: column;
       gap: 8px;
     }
+    .repo-item.compact {
+      padding: 8px 10px;
+      gap: 6px;
+    }
     .repo-item.selected {
       border-color: var(--sky);
       background: rgba(86, 182, 255, 0.06);
@@ -643,7 +647,7 @@
         <div>
           <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
             <h1>PWA Kitchen</h1>
-            <span id="appVersionBadge" class="ver-badge">v8.1.4</span>
+            <span id="appVersionBadge" class="ver-badge">v8.1.5</span>
           </div>
           <span class="sub">GitHub Pages PWA Deployer, Repo Pusher &amp; Folder Studio</span>
         </div>
@@ -703,7 +707,7 @@
             <button id="pwaLiveOpenBtn" type="button" class="sm primary" style="display:none;">Open Live PWA</button>
           </div>
 
-          <div id="pwaLogBox" class="log">Ready in PWA Kitchen v8.1.4. Load a PWA .zip or open GitHub Auth.</div>
+          <div id="pwaLogBox" class="log">Ready in PWA Kitchen v8.1.5. Load a PWA .zip or open GitHub Auth.</div>
         </div>
 
         <div class="card">
@@ -793,12 +797,13 @@
           </div>
         </div>
 
-        <div class="dir-toolbar">
-          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;flex:1;min-width:240px;">
-            <label for="dirRepoSelect" style="font-size:0.82rem;color:var(--muted);">Repository:</label>
-            <select id="dirRepoSelect" style="max-width:280px;">
-              <option value="">— Select or load a repo —</option>
-            </select>
+        <div style="margin-bottom:12px;">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;">
+            <span style="font-size:0.82rem;color:var(--muted);">Target Repository Cards:</span>
+            <span id="dirSelectedRepoLabel" style="font-family:var(--mono);font-size:0.78rem;color:var(--sky);">none</span>
+          </div>
+          <div id="dirRepoCardGrid" class="repo-list" style="max-height:240px;">
+            <div class="empty">No repositories loaded yet.</div>
           </div>
         </div>
 
@@ -834,7 +839,7 @@
 
     <div style="background:var(--bg);border:1px solid var(--border);border-radius:8px;padding:10px 12px;font-family:var(--mono);font-size:0.78rem;margin-bottom:12px;">
       <div>App Name: <strong>PWA Kitchen</strong></div>
-      <div>Build Version: <strong id="settingsVerText">v8.1.4</strong></div>
+      <div>Build Version: <strong id="settingsVerText">v8.1.5</strong></div>
       <div>Local Secret Cipher: <strong>AES-256-GCM (Web Crypto)</strong></div>
     </div>
 
@@ -951,7 +956,7 @@
   </dialog>
 
   <script>
-    const APP_VERSION = 'v8.1.4';
+    const APP_VERSION = 'v8.1.5';
     const STORAGE_KEY = 'pwa_kitchen_creds_enc_v1';
     const SETTINGS_KEY = 'pwa_kitchen_settings_v1';
     const LEGACY_KEYS = ['pwa_forge_github_creds_v2', 'pwa_forge_github_creds_v1'];
@@ -995,7 +1000,7 @@
 
     // --- AES-256-GCM Encrypted Local Storage (No plaintext tokens in localStorage) ---
     async function deriveAesKey(saltBytes) {
-      const originSeed = `${location.origin || 'local'}:${navigator.userAgent.slice(0, 48)}:pwa-kitchen-v8.1.4`;
+      const originSeed = `${location.origin || 'local'}:${navigator.userAgent.slice(0, 48)}:pwa-kitchen-v8.1.5`;
       const baseKey = await crypto.subtle.importKey(
         'raw',
         new TextEncoder().encode(originSeed),
@@ -2144,19 +2149,65 @@
 
     // --- TAB 3: TOUCH-FRIENDLY FILE & FOLDER MANAGER ---
     function syncDirRepoDropdown() {
-      const sel = $('dirRepoSelect');
-      const prev = state.dirRepo || sel.value;
-      sel.innerHTML = '<option value="">— Select or load a repo —</option>';
-      for (const r of state.repos) {
-        const opt = document.createElement('option');
-        opt.value = r.name;
-        opt.textContent = `${r.name} (${r.branch || 'main'})`;
-        sel.appendChild(opt);
+      const grid = $('dirRepoCardGrid');
+      if (!grid) return;
+      if (!state.repos.length) {
+        grid.innerHTML = '<div class="empty">No repositories loaded yet.</div>';
+        $('dirSelectedRepoLabel').textContent = 'none';
+        return;
       }
-      if (prev && [...sel.options].some((o) => o.value === prev)) {
-        sel.value = prev;
-      } else if (state.repos.length && !state.dirRepo) {
-        sel.value = state.repos[0].name;
+      if (!state.dirRepo && state.repos.length) {
+        state.dirRepo = state.repos[0].name;
+        state.dirBranch = state.repos[0].branch || 'main';
+      }
+      $('dirSelectedRepoLabel').textContent = state.dirRepo || 'none';
+      grid.innerHTML = '';
+      for (const r of state.repos) {
+        const active = state.dirRepo === r.name;
+        const pState = r.dry ? 'live' : (r.pagesState || (r.hasPages ? 'checking' : 'none'));
+        let statusBadge = `<span class="pages-status">repo</span>`;
+        if (r.dry) statusBadge = `<span class="pages-status live">dry-run</span>`;
+        else if (pState === 'live') statusBadge = `<span class="pages-status live">● Live</span>`;
+        else if (pState === 'building') statusBadge = `<span class="pages-status building"><span class="pulse"></span>Building…</span>`;
+        else if (pState === 'checking') statusBadge = `<span class="pages-status building"><span class="pulse"></span>Checking…</span>`;
+        else if (pState === 'err') statusBadge = `<span class="pages-status err">Build error</span>`;
+
+        const card = document.createElement('div');
+        card.className = `repo-item compact${active ? ' selected' : ''}`;
+        card.innerHTML = `
+          <div class="repo-top">
+            <div style="display:flex;align-items:center;gap:7px;">
+              <span class="repo-name">${r.name}</span>
+              <span class="repo-ver">${r.version || '—'}</span>
+            </div>
+            ${statusBadge}
+          </div>
+          <div class="repo-btns">
+            <button type="button" class="sm ${active ? 'primary' : ''}" data-act="select">${active ? 'Selected' : 'Select'}</button>
+            <button type="button" class="sm" data-act="load">Load Tree</button>
+            <button type="button" class="sm" data-act="desc">Description</button>
+            <button type="button" class="sm" data-act="rename">Rename</button>
+            <button type="button" class="sm" data-act="zip">Download .zip</button>
+            <button type="button" class="sm danger" data-act="del">Delete</button>
+          </div>
+        `;
+        card.querySelector('[data-act="select"]').onclick = () => {
+          state.dirRepo = r.name;
+          state.dirBranch = r.branch || 'main';
+          syncDirRepoDropdown();
+          appendLog('dirLogBox', `Selected repository "${r.name}".`, 'info');
+        };
+        card.querySelector('[data-act="load"]').onclick = async () => {
+          state.dirRepo = r.name;
+          state.dirBranch = r.branch || 'main';
+          syncDirRepoDropdown();
+          await loadDirectoryTree();
+        };
+        card.querySelector('[data-act="desc"]').onclick = () => promptDesc(r);
+        card.querySelector('[data-act="rename"]').onclick = () => promptRename(r.name);
+        card.querySelector('[data-act="zip"]').onclick = () => downloadRepoZip(r);
+        card.querySelector('[data-act="del"]').onclick = () => promptDelete(r.name);
+        grid.appendChild(card);
       }
     }
 
@@ -2167,13 +2218,12 @@
       state.dirOpenFolder = '';
       state.dirSelectedItem = null;
       syncDirRepoDropdown();
-      $('dirRepoSelect').value = repoName;
       setTab('dir');
       await loadDirectoryTree();
     }
 
     async function loadDirectoryTree() {
-      const repoName = $('dirRepoSelect').value || state.dirRepo;
+      const repoName = state.dirRepo;
       if (!repoName) {
         appendLog('dirLogBox', 'Select a repository first.', 'err');
         return;
@@ -2818,9 +2868,6 @@
     $('clearRepoZipBtn').addEventListener('click', clearRepoZip);
 
     $('loadDirBtn').addEventListener('click', loadDirectoryTree);
-    $('dirRepoSelect').addEventListener('change', (e) => {
-      state.dirRepo = e.target.value;
-    });
     $('newFolderBtn').addEventListener('click', () => openFsModal('new-folder'));
     $('newFileBtn').addEventListener('click', () => openFsModal('new-file'));
     $('putFileBtn').addEventListener('click', () => $('putFileInput').click());
