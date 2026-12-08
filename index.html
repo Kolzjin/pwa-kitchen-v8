@@ -952,7 +952,7 @@
   </dialog>
 
   <script>
-    const APP_VERSION = 'v8.1.11';
+    const APP_VERSION = 'v8.1.12';
     const STORAGE_KEY = 'pwa_kitchen_creds_enc_v1';
     const SETTINGS_KEY = 'pwa_kitchen_settings_v1';
     const LEGACY_KEYS = ['pwa_forge_github_creds_v2', 'pwa_forge_github_creds_v1'];
@@ -1228,96 +1228,112 @@
       box.scrollTop = box.scrollHeight;
     }
 
-    window.__suppressNextClickUntil = 0;
-
-    function attachLongPress(el, { onLongPress, onTap, delay = 420, canStartDrag = null, onDragStart = null, onDragMove = null, onDragEnd = null }) {
+    function attachLongPress(el, { onLongPress, onTap, delay = 520, canStartDrag = null, onDragStart = null, onDragMove = null, onDragEnd = null }) {
       let timer = null;
       let startX = 0;
       let startY = 0;
+      let activePointerId = null;
+      let pointerStartedAt = 0;
       let movedTooFar = false;
       let dragging = false;
-      let firedLongPress = false;
+      let dragStarted = false;
+      let longPressFired = false;
+      let suppressClick = false;
 
       const clearTimer = () => {
-        if (timer) {
-          clearTimeout(timer);
-          timer = null;
+        if (timer !== null) { clearTimeout(timer); timer = null; }
+      };
+      const removePointerListeners = () => {
+        window.removeEventListener('pointermove', handleMove);
+        window.removeEventListener('pointerup', handleEnd);
+        window.removeEventListener('pointercancel', handleEnd);
+      };
+      const handleMove = (event) => {
+        if (activePointerId !== null && event.pointerId !== activePointerId) return;
+        const distance = Math.hypot(event.clientX - startX, event.clientY - startY);
+        // Allow normal touch jitter; only deliberate movement cancels the hold.
+        const threshold = canStartDrag ? 28 : 24;
+        if (!dragging && distance > threshold) {
+          movedTooFar = true;
+          clearTimer();
+          if (canStartDrag && canStartDrag(event)) {
+            dragging = true;
+            dragStarted = true;
+            if (onDragStart) onDragStart(event);
+          }
+        }
+        if (dragging && onDragMove) {
+          event.preventDefault();
+          onDragMove(event);
         }
       };
-
-      el.addEventListener('pointerdown', (e) => {
-        if (e.target.closest('button')) return;
-        if (e.pointerType === 'mouse' && e.button !== 0) return;
+      const handleEnd = (event) => {
+        if (activePointerId !== null && event.pointerId !== activePointerId) return;
+        // If the browser delayed the timer callback, honor a completed hold on release.
+        if (event.type === 'pointerup' && !longPressFired && !movedTooFar && !dragging && Date.now() - pointerStartedAt >= delay) {
+          longPressFired = true;
+          suppressClick = true;
+          if (onLongPress) onLongPress(event);
+        }
         clearTimer();
-        startX = e.clientX;
-        startY = e.clientY;
+        removePointerListeners();
+        if (dragging) {
+          dragging = false;
+          if (onDragEnd) onDragEnd(event);
+        }
+        // Do not undo a selection on pointerup. The synthetic click is consumed below.
+        if (longPressFired || dragStarted) suppressClick = true;
+        activePointerId = null;
+      };
+
+      el.addEventListener('pointerdown', (event) => {
+        if (event.target.closest('button')) return;
+        if (event.pointerType === 'mouse' && event.button !== 0) return;
+        clearTimer();
+        removePointerListeners();
+        activePointerId = event.pointerId;
+        pointerStartedAt = Date.now();
+        startX = event.clientX;
+        startY = event.clientY;
         movedTooFar = false;
         dragging = false;
-        firedLongPress = false;
-
+        dragStarted = false;
+        longPressFired = false;
+        suppressClick = false;
         timer = setTimeout(() => {
           timer = null;
-          if (!movedTooFar && !dragging) {
-            firedLongPress = true;
-            window.__suppressNextClickUntil = Date.now() + 900;
-            if (onLongPress) onLongPress(e);
+          if (!movedTooFar && !dragging && activePointerId !== null) {
+            longPressFired = true;
+            suppressClick = true;
+            if (onLongPress) onLongPress(event);
           }
         }, delay);
-
-        const handleMove = (mv) => {
-          const dx = mv.clientX - startX;
-          const dy = mv.clientY - startY;
-          const dist = Math.hypot(dx, dy);
-
-          if (!dragging && dist > 12) {
-            movedTooFar = true;
-            clearTimer();
-            if (canStartDrag && canStartDrag(mv)) {
-              dragging = true;
-              if (onDragStart) onDragStart(mv);
-            }
-          }
-          if (dragging && onDragMove) {
-            mv.preventDefault();
-            onDragMove(mv);
-          }
-        };
-
-        const handleEnd = (up) => {
-          clearTimer();
-          window.removeEventListener('pointermove', handleMove);
-          window.removeEventListener('pointerup', handleEnd);
-          window.removeEventListener('pointercancel', handleEnd);
-
-          if (dragging) {
-            dragging = false;
-            if (onDragEnd) onDragEnd(up);
-          }
-        };
-
         window.addEventListener('pointermove', handleMove, { passive: false });
         window.addEventListener('pointerup', handleEnd);
         window.addEventListener('pointercancel', handleEnd);
       });
 
-      el.addEventListener('contextmenu', (e) => {
-        if (e.target.closest('button')) return;
-        e.preventDefault();
-        clearTimer();
-        if (!firedLongPress) {
-          firedLongPress = true;
-          window.__suppressNextClickUntil = Date.now() + 900;
-          if (onLongPress) onLongPress(e);
+      el.addEventListener('contextmenu', (event) => {
+        if (event.target.closest('button')) return;
+        event.preventDefault();
+        // Some mobile browsers synthesize contextmenu after the timer. Do not fire twice.
+        if (!longPressFired && !dragStarted) {
+          clearTimer();
+          longPressFired = true;
+          suppressClick = true;
+          if (onLongPress) onLongPress(event);
         }
       });
 
-      el.addEventListener('click', (e) => {
-        if (e.target.closest('button')) return;
-        if (firedLongPress || Date.now() < window.__suppressNextClickUntil) {
-          firedLongPress = false;
+      el.addEventListener('click', (event) => {
+        if (event.target.closest('button')) return;
+        if (suppressClick || longPressFired || dragStarted) {
+          event.preventDefault();
+          event.stopPropagation();
+          suppressClick = false;
           return;
         }
-        if (onTap) onTap(e);
+        if (onTap) onTap(event);
       });
     }
 
@@ -2303,7 +2319,7 @@
       state.dirRepo = repoName;
       state.dirBranch = branch || 'main';
       state.dirCurrentPath = '';
-      state.dirOpenFolder = '';
+      state.dirOpenFolders = [];
       state.dirSelectedItem = null;
       syncDirRepoDropdown();
       setTab('dir');
@@ -2320,7 +2336,7 @@
       state.dirRepo = repoName;
       state.dirBranch = (repoObj && repoObj.branch) || state.settings.defaultBranch || 'main';
       state.dirCurrentPath = '';
-      state.dirOpenFolder = '';
+      state.dirOpenFolders = [];
       state.dirSelectedItem = null;
       state.dirDirty = false;
       $('commitDirBtn').disabled = true;
@@ -2440,6 +2456,7 @@
 
     function renderSelectionBar() {
       const bar = $('dirSelectionBar');
+      if (!bar) return;
       if (!state.dirSelectedItem) {
         bar.classList.remove('active');
         return;
@@ -2456,6 +2473,11 @@
           return;
         }
         const newFolderPath = cleanDest ? `${cleanDest}/${sourceItem.name}` : sourceItem.name;
+        if (newFolderPath === sourceItem.path) return;
+        if (state.dirItems.some((it) => it.path === newFolderPath && it.path !== sourceItem.path)) {
+          appendLog('dirLogBox', `An item already exists at "${newFolderPath}".`, 'err');
+          return;
+        }
         const oldPrefix = sourceItem.path + '/';
         const newPrefix = newFolderPath + '/';
         state.dirItems = state.dirItems.map((it) => {
@@ -2469,6 +2491,14 @@
           }
           return it;
         });
+        state.dirOpenFolders = (state.dirOpenFolders || []).map((path) =>
+          path === sourceItem.path || path.startsWith(oldPrefix)
+            ? (path === sourceItem.path ? newFolderPath : newPrefix + path.slice(oldPrefix.length))
+            : path
+        );
+        if (state.dirCurrentPath === sourceItem.path || state.dirCurrentPath.startsWith(oldPrefix)) {
+          state.dirCurrentPath = newFolderPath + state.dirCurrentPath.slice(sourceItem.path.length);
+        }
         state.dirDirty = true;
         $('commitDirBtn').disabled = false;
         state.dirSelectedItem = { ...sourceItem, path: newFolderPath };
@@ -2476,6 +2506,10 @@
       } else {
         const newPath = cleanDest ? `${cleanDest}/${sourceItem.name}` : sourceItem.name;
         if (newPath === sourceItem.path) return;
+        if (state.dirItems.some((it) => it.path === newPath)) {
+          appendLog('dirLogBox', `An item already exists at "${newPath}".`, 'err');
+          return;
+        }
         state.dirItems = state.dirItems.map((it) =>
           it.path === sourceItem.path && it.type === 'file'
             ? { ...it, path: newPath, name: sourceItem.name }
@@ -2491,12 +2525,19 @@
     }
 
     function renameDirItem(targetItem, newNameRaw) {
-      const newName = (newNameRaw || '').trim().replace(/\//g, '');
-      if (!targetItem || !newName) return;
+      const newName = (newNameRaw || '').trim();
+      if (!targetItem || !newName || newName === '.' || newName === '..' || newName.includes('/')) {
+        appendLog('dirLogBox', 'Enter a valid name without slashes.', 'err');
+        return;
+      }
       const parent = targetItem.path.includes('/')
         ? targetItem.path.slice(0, targetItem.path.lastIndexOf('/'))
         : '';
       const newPath = parent ? `${parent}/${newName}` : newName;
+      if (newPath !== targetItem.path && state.dirItems.some((it) => it.path === newPath)) {
+        appendLog('dirLogBox', `An item already exists at "${newPath}".`, 'err');
+        return;
+      }
 
       if (targetItem.type === 'folder') {
         const oldPrefix = targetItem.path + '/';
@@ -2512,6 +2553,14 @@
           }
           return it;
         });
+        state.dirOpenFolders = (state.dirOpenFolders || []).map((path) =>
+          path === targetItem.path || path.startsWith(oldPrefix)
+            ? newPath + path.slice(targetItem.path.length)
+            : path
+        );
+        if (state.dirCurrentPath === targetItem.path || state.dirCurrentPath.startsWith(oldPrefix)) {
+          state.dirCurrentPath = newPath + state.dirCurrentPath.slice(targetItem.path.length);
+        }
       } else {
         state.dirItems = state.dirItems.map((it) =>
           it.path === targetItem.path && it.type === 'file'
@@ -2535,6 +2584,10 @@
         state.dirItems = state.dirItems.filter(
           (it) => it.path !== targetItem.path && !it.path.startsWith(prefix)
         );
+        state.dirOpenFolders = (state.dirOpenFolders || []).filter((path) => path !== targetItem.path && !path.startsWith(prefix));
+        if (state.dirCurrentPath === targetItem.path || state.dirCurrentPath.startsWith(prefix)) {
+          state.dirCurrentPath = targetItem.path.includes('/') ? targetItem.path.slice(0, targetItem.path.lastIndexOf('/')) : '';
+        }
       } else {
         state.dirItems = state.dirItems.filter(
           (it) => !(it.path === targetItem.path && it.type === 'file')
@@ -2686,10 +2739,12 @@
       const listEl = $('dirList');
       if (!state.dirItems.length) {
         listEl.innerHTML = '<div class="empty">Empty</div>';
+        renderSelectionBar();
         return;
       }
       listEl.innerHTML = '';
       buildCascadeRows('', 0, listEl);
+      renderSelectionBar();
     }
 
     function openFsModal(mode, item = null) {
@@ -2751,20 +2806,54 @@
       closeDialogEl($('fsActionModal'));
 
       if (mode === 'new-folder') {
-        const folderName = $('fsNameInput').value.trim().replace(/^\/+|\/+$/g, '');
-        if (!folderName) return;
-        const fullFolder = state.dirCurrentPath ? `${state.dirCurrentPath}/${folderName}` : folderName;
-        if (!state.dirItems.some((i) => i.type === 'folder' && i.path === fullFolder)) {
-          state.dirItems.push({ path: fullFolder, name: folderName.split('/').pop(), type: 'folder', size: 0, sha: '' });
-          state.dirDirty = true;
-          $('commitDirBtn').disabled = false;
-          appendLog('dirLogBox', `Added folder "${fullFolder}/".`, 'ok');
-          renderDirectoryBrowser();
+        const folderName = $('fsNameInput').value.trim().replace(/\\/g, '/').replace(/^\/+|\/+$/g, '').replace(/\/+/g, '/');
+        if (!folderName || folderName.split('/').some((part) => !part || part === '.' || part === '..')) {
+          appendLog('dirLogBox', 'Enter a valid folder name or relative folder path.', 'err');
+          return;
         }
+        const fullFolder = state.dirCurrentPath ? `${state.dirCurrentPath}/${folderName}` : folderName;
+        if (state.dirItems.some((i) => i.path === fullFolder)) {
+          appendLog('dirLogBox', `An item already exists at "${fullFolder}".`, 'err');
+          return;
+        }
+        const folderParts = fullFolder.split('/');
+        for (let i = 1; i <= folderParts.length; i++) {
+          const path = folderParts.slice(0, i).join('/');
+          if (state.dirItems.some((it) => it.path === path && it.type === 'file')) {
+            appendLog('dirLogBox', `A file already exists at "${path}".`, 'err');
+            return;
+          }
+        }
+        for (let i = 1; i <= folderParts.length; i++) {
+          const path = folderParts.slice(0, i).join('/');
+          if (!state.dirItems.some((it) => it.path === path && it.type === 'folder')) {
+            state.dirItems.push({ path, name: folderParts[i - 1], type: 'folder', size: 0, sha: '' });
+          }
+        }
+        state.dirDirty = true;
+        $('commitDirBtn').disabled = false;
+        appendLog('dirLogBox', `Added folder "${fullFolder}/".`, 'ok');
+        renderDirectoryBrowser();
       } else if (mode === 'new-file') {
-        const fileName = $('fsNameInput').value.trim().replace(/^\/+/, '');
-        if (!fileName) return;
+        const fileName = $('fsNameInput').value.trim().replace(/\\/g, '/').replace(/^\/+|\/+$/g, '').replace(/\/+/g, '/');
+        if (!fileName || fileName.split('/').some((part) => !part || part === '.' || part === '..')) {
+          appendLog('dirLogBox', 'Enter a valid file name or relative file path.', 'err');
+          return;
+        }
         const fullPath = state.dirCurrentPath ? `${state.dirCurrentPath}/${fileName}` : fileName;
+        const pathParts = fullPath.split('/');
+        const fileParentConflict = pathParts.slice(1, -1).some((_, index) => {
+          const parentPath = pathParts.slice(0, index + 1).join('/');
+          return state.dirItems.some((it) => it.path === parentPath && it.type === 'file');
+        });
+        if (fileParentConflict) {
+          appendLog('dirLogBox', 'A parent path is already a file.', 'err');
+          return;
+        }
+        if (state.dirItems.some((i) => i.path === fullPath && i.type === 'folder')) {
+          appendLog('dirLogBox', `A folder already exists at "${fullPath}".`, 'err');
+          return;
+        }
         const bytes = new TextEncoder().encode($('fsContentInput').value || '');
         state.dirItems = state.dirItems.filter((i) => !(i.type === 'file' && i.path === fullPath));
         state.dirItems.push({
@@ -2814,31 +2903,39 @@
           }
         }
 
-        // GitHub's Git Database API requires at least one blob/entry in a tree/commit
-        // When committing to an empty repo or committing only folders, include a .gitkeep placeholder
+        // Git stores blobs, not empty directories. Keep each empty leaf folder
+        // in Git with its own .gitkeep so folder-only and empty-repo commits work.
         const effectiveFiles = [...filesToPush];
+        const knownFiles = new Set(effectiveFiles.map((file) => file.path));
+        const folderPaths = [...new Set(foldersToKeep.map((folder) => folder.path))]
+          .sort((a, b) => a.length - b.length);
+        for (const folderPath of folderPaths) {
+          const hasFile = effectiveFiles.some((file) => file.path.startsWith(folderPath + '/'));
+          const hasChildFolder = folderPaths.some((other) => other !== folderPath && other.startsWith(folderPath + '/'));
+          if (!hasFile && !hasChildFolder) {
+            const placeholderPath = `${folderPath}/.gitkeep`;
+            if (!knownFiles.has(placeholderPath)) {
+              effectiveFiles.push({
+                path: placeholderPath,
+                name: '.gitkeep',
+                type: 'file',
+                size: 0,
+                sha: '',
+                contentBytes: new TextEncoder().encode('Folder placeholder created by PWA Kitchen.\n')
+              });
+              knownFiles.add(placeholderPath);
+            }
+          }
+        }
         if (!effectiveFiles.length) {
-          const folderHint = foldersToKeep.length
-            ? foldersToKeep.map((f) => `${f.path}/`).join(', ')
-            : 'root';
           effectiveFiles.push({
             path: '.gitkeep',
             name: '.gitkeep',
             type: 'file',
             size: 0,
             sha: '',
-            contentBytes: new TextEncoder().encode(`# Initialized via PWA Kitchen (${folderHint})
-`)
+            contentBytes: new TextEncoder().encode('Initialized by PWA Kitchen.\n')
           });
-          if (!state.dirItems.some((i) => i.type === 'file' && i.path === '.gitkeep')) {
-            state.dirItems.push({
-              path: '.gitkeep',
-              name: '.gitkeep',
-              type: 'file',
-              size: 1,
-              sha: ''
-            });
-          }
         }
 
         const treeItems = [];
@@ -2860,6 +2957,7 @@
           }
         }
 
+        if (!treeItems.length) throw new Error('Nothing to commit: resulting Git tree is empty.');
         const tree = await ghFetch(`/repos/${state.owner}/${state.dirRepo}/git/trees`, {
           method: 'POST',
           body: JSON.stringify({ tree: treeItems })
@@ -2896,7 +2994,7 @@
 
         state.dirDirty = false;
         appendLog('dirLogBox', `Committed tree ${commit.sha.slice(0, 7)} successfully.`, 'ok');
-        renderDirectoryBrowser();
+        await loadDirectoryTree();
       } catch (e) {
         appendLog('dirLogBox', `Commit failed: ${e.message}`, 'err');
         $('commitDirBtn').disabled = false;
