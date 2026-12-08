@@ -647,7 +647,7 @@
         <div>
           <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
             <h1>PWA Kitchen</h1>
-            <span id="appVersionBadge" class="ver-badge">v8.1.7</span>
+            <span id="appVersionBadge" class="ver-badge">v8.1.8</span>
           </div>
           <span class="sub">GitHub Pages PWA Deployer, Repo Pusher &amp; Folder Studio</span>
         </div>
@@ -707,7 +707,7 @@
             <button id="pwaLiveOpenBtn" type="button" class="sm primary" style="display:none;">Open Live PWA</button>
           </div>
 
-          <div id="pwaLogBox" class="log">Ready in PWA Kitchen v8.1.7. Load a PWA .zip or open GitHub Auth.</div>
+          <div id="pwaLogBox" class="log">Ready in PWA Kitchen v8.1.8. Load a PWA .zip or open GitHub Auth.</div>
         </div>
 
         <div class="card">
@@ -820,7 +820,7 @@
 
     <div style="background:var(--bg);border:1px solid var(--border);border-radius:8px;padding:10px 12px;font-family:var(--mono);font-size:0.78rem;margin-bottom:12px;">
       <div>App Name: <strong>PWA Kitchen</strong></div>
-      <div>Build Version: <strong id="settingsVerText">v8.1.7</strong></div>
+      <div>Build Version: <strong id="settingsVerText">v8.1.8</strong></div>
       <div>Local Secret Cipher: <strong>AES-256-GCM (Web Crypto)</strong></div>
     </div>
 
@@ -937,7 +937,7 @@
   </dialog>
 
   <script>
-    const APP_VERSION = 'v8.1.7';
+    const APP_VERSION = 'v8.1.8';
     const STORAGE_KEY = 'pwa_kitchen_creds_enc_v1';
     const SETTINGS_KEY = 'pwa_kitchen_settings_v1';
     const LEGACY_KEYS = ['pwa_forge_github_creds_v2', 'pwa_forge_github_creds_v1'];
@@ -981,7 +981,7 @@
 
     // --- AES-256-GCM Encrypted Local Storage (No plaintext tokens in localStorage) ---
     async function deriveAesKey(saltBytes) {
-      const originSeed = `${location.origin || 'local'}:${navigator.userAgent.slice(0, 48)}:pwa-kitchen-v8.1.7`;
+      const originSeed = `${location.origin || 'local'}:${navigator.userAgent.slice(0, 48)}:pwa-kitchen-v8.1.8`;
       const baseKey = await crypto.subtle.importKey(
         'raw',
         new TextEncoder().encode(originSeed),
@@ -2675,19 +2675,60 @@
     async function commitDirectoryChanges() {
       if (!state.dirRepo) return;
       const filesToPush = state.dirItems.filter((i) => i.type === 'file');
+      const foldersToKeep = state.dirItems.filter((i) => i.type === 'folder');
+
       if (!state.connected) {
         appendLog('dirLogBox', `[Dry-Run] Would commit ${filesToPush.length} files to ${state.dirRepo} (${state.dirBranch}).`, 'info');
         state.dirDirty = false;
         $('commitDirBtn').disabled = true;
         return;
       }
+
       try {
         $('commitDirBtn').disabled = true;
         appendLog('dirLogBox', `Committing ${filesToPush.length} files to ${state.owner}/${state.dirRepo}...`, 'info');
-        const refData = await ghFetch(`/repos/${state.owner}/${state.dirRepo}/git/ref/heads/${state.dirBranch}`);
-        const parentSha = refData.object.sha;
+
+        let refData = null;
+        let isEmptyRepo = false;
+        try {
+          refData = await ghFetch(`/repos/${state.owner}/${state.dirRepo}/git/ref/heads/${state.dirBranch}`);
+        } catch (e) {
+          if (e.status === 404 || e.status === 409) {
+            isEmptyRepo = true;
+          } else {
+            throw e;
+          }
+        }
+
+        // GitHub's Git Database API requires at least one blob/entry in a tree/commit
+        // When committing to an empty repo or committing only folders, include a .gitkeep placeholder
+        const effectiveFiles = [...filesToPush];
+        if (!effectiveFiles.length) {
+          const folderHint = foldersToKeep.length
+            ? foldersToKeep.map((f) => `${f.path}/`).join(', ')
+            : 'root';
+          effectiveFiles.push({
+            path: '.gitkeep',
+            name: '.gitkeep',
+            type: 'file',
+            size: 0,
+            sha: '',
+            contentBytes: new TextEncoder().encode(`# Initialized via PWA Kitchen (${folderHint})
+`)
+          });
+          if (!state.dirItems.some((i) => i.type === 'file' && i.path === '.gitkeep')) {
+            state.dirItems.push({
+              path: '.gitkeep',
+              name: '.gitkeep',
+              type: 'file',
+              size: 1,
+              sha: ''
+            });
+          }
+        }
+
         const treeItems = [];
-        for (const f of filesToPush) {
+        for (const f of effectiveFiles) {
           if (f.contentBytes) {
             const blob = await ghFetch(`/repos/${state.owner}/${state.dirRepo}/git/blobs`, {
               method: 'POST',
@@ -2696,26 +2737,52 @@
             treeItems.push({ path: f.path, mode: '100644', type: 'blob', sha: blob.sha });
           } else if (f.sha) {
             treeItems.push({ path: f.path, mode: '100644', type: 'blob', sha: f.sha });
+          } else {
+            const blob = await ghFetch(`/repos/${state.owner}/${state.dirRepo}/git/blobs`, {
+              method: 'POST',
+              body: JSON.stringify({ content: uint8ToBase64(new Uint8Array(0)), encoding: 'base64' })
+            });
+            treeItems.push({ path: f.path, mode: '100644', type: 'blob', sha: blob.sha });
           }
         }
+
         const tree = await ghFetch(`/repos/${state.owner}/${state.dirRepo}/git/trees`, {
           method: 'POST',
           body: JSON.stringify({ tree: treeItems })
         });
+
+        const parentList = (!isEmptyRepo && refData && refData.object && refData.object.sha) ? [refData.object.sha] : [];
         const commit = await ghFetch(`/repos/${state.owner}/${state.dirRepo}/git/commits`, {
           method: 'POST',
           body: JSON.stringify({
-            message: 'Reorganize directory via PWA Kitchen',
+            message: 'Update directory via PWA Kitchen',
             tree: tree.sha,
-            parents: [parentSha]
+            parents: parentList
           })
         });
-        await ghFetch(`/repos/${state.owner}/${state.dirRepo}/git/refs/heads/${state.dirBranch}`, {
-          method: 'PATCH',
-          body: JSON.stringify({ sha: commit.sha, force: true })
-        });
+
+        if (isEmptyRepo) {
+          try {
+            await ghFetch(`/repos/${state.owner}/${state.dirRepo}/git/refs`, {
+              method: 'POST',
+              body: JSON.stringify({ ref: `refs/heads/${state.dirBranch}`, sha: commit.sha })
+            });
+          } catch (e) {
+            await ghFetch(`/repos/${state.owner}/${state.dirRepo}/git/refs/heads/${state.dirBranch}`, {
+              method: 'PATCH',
+              body: JSON.stringify({ sha: commit.sha, force: true })
+            });
+          }
+        } else {
+          await ghFetch(`/repos/${state.owner}/${state.dirRepo}/git/refs/heads/${state.dirBranch}`, {
+            method: 'PATCH',
+            body: JSON.stringify({ sha: commit.sha, force: true })
+          });
+        }
+
         state.dirDirty = false;
         appendLog('dirLogBox', `Committed tree ${commit.sha.slice(0, 7)} successfully.`, 'ok');
+        renderDirectoryBrowser();
       } catch (e) {
         appendLog('dirLogBox', `Commit failed: ${e.message}`, 'err');
         $('commitDirBtn').disabled = false;
