@@ -1248,11 +1248,18 @@
         window.removeEventListener('pointerup', handleEnd);
         window.removeEventListener('pointercancel', handleEnd);
       };
+      const fireLongPress = (event) => {
+        if (longPressFired || movedTooFar || dragging) return;
+        longPressFired = true;
+        suppressClick = true;
+        clearTimer();
+        if (onLongPress) onLongPress(event);
+      };
       const handleMove = (event) => {
         if (activePointerId !== null && event.pointerId !== activePointerId) return;
         const distance = Math.hypot(event.clientX - startX, event.clientY - startY);
-        // Allow normal touch jitter; only deliberate movement cancels the hold.
-        const threshold = canStartDrag ? 28 : 24;
+        // Touchscreens need room for natural finger drift; keep the hold tolerant.
+        const threshold = event.pointerType === 'mouse' ? 12 : 52;
         if (!dragging && distance > threshold) {
           movedTooFar = true;
           clearTimer();
@@ -1269,11 +1276,12 @@
       };
       const handleEnd = (event) => {
         if (activePointerId !== null && event.pointerId !== activePointerId) return;
-        // If the browser delayed the timer callback, honor a completed hold on release.
-        if (event.type === 'pointerup' && !longPressFired && !movedTooFar && !dragging && Date.now() - pointerStartedAt >= delay) {
-          longPressFired = true;
-          suppressClick = true;
-          if (onLongPress) onLongPress(event);
+        // Some mobile browsers cancel a pointer after a completed stationary hold.
+        // Treat that as a completed long-press, never as a dismissal.
+        const heldLongEnough = Date.now() - pointerStartedAt >= delay;
+        if ((event.type === 'pointerup' || event.type === 'pointercancel') &&
+            !longPressFired && !movedTooFar && !dragging && heldLongEnough) {
+          fireLongPress(event);
         }
         clearTimer();
         removePointerListeners();
@@ -1281,7 +1289,6 @@
           dragging = false;
           if (onDragEnd) onDragEnd(event);
         }
-        // Do not undo a selection on pointerup. The synthetic click is consumed below.
         if (longPressFired || dragStarted) suppressClick = true;
         activePointerId = null;
       };
@@ -1302,10 +1309,8 @@
         suppressClick = false;
         timer = setTimeout(() => {
           timer = null;
-          if (!movedTooFar && !dragging && activePointerId !== null) {
-            longPressFired = true;
-            suppressClick = true;
-            if (onLongPress) onLongPress(event);
+          if (activePointerId !== null && !movedTooFar && !dragging) {
+            fireLongPress(event);
           }
         }, delay);
         window.addEventListener('pointermove', handleMove, { passive: false });
@@ -1316,12 +1321,9 @@
       el.addEventListener('contextmenu', (event) => {
         if (event.target.closest('button')) return;
         event.preventDefault();
-        // Some mobile browsers synthesize contextmenu after the timer. Do not fire twice.
-        if (!longPressFired && !dragStarted) {
-          clearTimer();
-          longPressFired = true;
-          suppressClick = true;
-          if (onLongPress) onLongPress(event);
+        // Prevent a browser context-menu event from firing the action twice.
+        if (!longPressFired && !dragStarted && activePointerId !== null) {
+          fireLongPress(event);
         }
       });
 
