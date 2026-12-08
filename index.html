@@ -675,7 +675,7 @@
         <div>
           <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
             <h1>PWA Kitchen</h1>
-            <span id="appVersionBadge" class="ver-badge populated">v8.1.20</span>
+            <span id="appVersionBadge" class="ver-badge populated">v8.1.21</span>
           </div>
           <div class="header-actions" style="margin-top:6px;">
             <button id="connPill" type="button" class="pill dry" title="GitHub Connection Menu" aria-haspopup="menu" aria-expanded="false"><span class="dot"></span><span id="connLabel">Dry-Run Mode</span> ▾</button>
@@ -699,13 +699,18 @@
       <div class="grid">
         <div class="card">
           <h2>
-            <span>1. Unpack &amp; Deploy Live PWA</span>
+            <span>1. Deploy Live PWA</span>
             <span id="pwaFileCountTag" style="font-size:0.76rem;color:var(--muted);font-family:var(--mono);">0 files</span>
           </h2>
 
           <div id="pwaDropzone" class="dropzone" tabindex="0">
-            <strong>Drop PWA .zip archive here</strong>
-            <small>or tap/click to choose a .zip (auto-strips top wrapper folder &amp; enables GitHub Pages)</small>
+            <svg width="42" height="42" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-label="Upload zip archive" style="display:block;margin:0 auto;color:var(--copper);">
+  <path d="M12 3v9"/>
+  <path d="m8.5 8.5 3.5 3.5 3.5-3.5"/>
+  <path d="M3 13.5h5.5l1.5 2h4l1.5-2H21v5.5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-5.5Z"/>
+  <path d="M12 13.5v2"/>
+  <path d="M12 17.5v2"/>
+</svg>
             <input id="pwaZipInput" type="file" accept=".zip,application/zip" hidden />
           </div>
 
@@ -735,12 +740,12 @@
             <button id="pwaLiveOpenBtn" type="button" class="sm primary" style="display:none;">Open Live PWA</button>
           </div>
 
-          <div id="pwaLogBox" class="log">Ready in PWA Kitchen v8.1.20. Load a PWA .zip or open GitHub Auth.</div>
+          <div id="pwaLogBox" class="log">Ready in PWA Kitchen v8.1.21. Load a PWA .zip or open GitHub Auth.</div>
         </div>
 
         <div class="card">
           <h2>
-            <span>2. Repositories &amp; Hosted PWAs</span>
+            <span>2. Hosted PWA</span>
             <button id="refreshReposBtn" type="button" class="sm">Refresh</button>
           </h2>
           <div id="repoList" class="repo-list">
@@ -755,16 +760,18 @@
       <div class="grid">
         <div class="card">
           <h2>
-            <span>Push Repository from .zip</span>
+            <span>Push Repository</span>
             <span id="repoZipCountTag" style="font-size:0.76rem;color:var(--muted);font-family:var(--mono);">0 files</span>
           </h2>
-          <p style="margin:0 0 12px;font-size:0.82rem;color:var(--muted);">
-            Pushes files from a <span style="font-family:var(--mono);">.zip</span> archive to a standard GitHub repository <strong>without enabling GitHub Pages</strong>.
-          </p>
 
           <div id="repoDropzone" class="dropzone" tabindex="0">
-            <strong>Drop repository .zip archive here</strong>
-            <small>or tap/click to choose a .zip (auto-strips single root folder)</small>
+            <svg width="42" height="42" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-label="Upload zip archive" style="display:block;margin:0 auto;color:var(--copper);">
+  <path d="M12 3v9"/>
+  <path d="m8.5 8.5 3.5 3.5 3.5-3.5"/>
+  <path d="M3 13.5h5.5l1.5 2h4l1.5-2H21v5.5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-5.5Z"/>
+  <path d="M12 13.5v2"/>
+  <path d="M12 17.5v2"/>
+</svg>
             <input id="repoZipInput" type="file" accept=".zip,application/zip" hidden />
           </div>
 
@@ -798,13 +805,9 @@
           <h2>
             <span>Quick Target Picker</span>
             <div style="display:flex;align-items:center;gap:8px;">
-              <span style="font-size:0.76rem;color:var(--muted);font-family:var(--mono);">click to target</span>
               <button id="refreshRepoPickerBtn" type="button" class="sm">Refresh</button>
             </div>
           </h2>
-          <p style="margin:0 0 10px;font-size:0.82rem;color:var(--muted);">
-            Select an existing repository to update or open it directly in the Directory workspace.
-          </p>
           <div id="repoPushPicker" class="repo-list">
             <div class="empty">Connect to GitHub or run in Dry-Run to pick a target repository.</div>
           </div>
@@ -860,7 +863,7 @@
 
     <div style="background:var(--bg);border:1px solid var(--border);border-radius:8px;padding:10px 12px;font-family:var(--mono);font-size:0.78rem;margin-bottom:12px;">
       <div>App Name: <strong>PWA Kitchen</strong></div>
-      <div>Build Version: <strong id="settingsVerText">v8.1.20</strong></div>
+      <div>Build Version: <strong id="settingsVerText">v8.1.21</strong></div>
       <div>Local Secret Cipher: <strong>AES-256-GCM (Web Crypto)</strong></div>
     </div>
 
@@ -977,7 +980,7 @@
   </dialog>
 
   <script>
-    const APP_VERSION = 'v8.1.20';
+    const APP_VERSION = 'v8.1.21';
     window.addEventListener('error', (ev) => {
       const msg = ev?.message || ev?.error?.message || 'Unexpected runtime error';
       try {
