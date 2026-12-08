@@ -317,6 +317,11 @@
       max-height: 460px;
       overflow-y: auto;
     }
+    .repo-item, .fs-row {
+      user-select: none;
+      -webkit-user-select: none;
+      -webkit-touch-callout: none;
+    }
     .repo-item {
       border: 1px solid var(--border);
       background: var(--bg);
@@ -657,7 +662,7 @@
         <div>
           <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
             <h1>PWA Kitchen</h1>
-            <span id="appVersionBadge" class="ver-badge">v8.1.10</span>
+            <span id="appVersionBadge" class="ver-badge">v8.1.11</span>
           </div>
           <span class="sub">GitHub Pages PWA Deployer, Repo Pusher &amp; Folder Studio</span>
         </div>
@@ -717,7 +722,7 @@
             <button id="pwaLiveOpenBtn" type="button" class="sm primary" style="display:none;">Open Live PWA</button>
           </div>
 
-          <div id="pwaLogBox" class="log">Ready in PWA Kitchen v8.1.10. Load a PWA .zip or open GitHub Auth.</div>
+          <div id="pwaLogBox" class="log">Ready in PWA Kitchen v8.1.11. Load a PWA .zip or open GitHub Auth.</div>
         </div>
 
         <div class="card">
@@ -830,7 +835,7 @@
 
     <div style="background:var(--bg);border:1px solid var(--border);border-radius:8px;padding:10px 12px;font-family:var(--mono);font-size:0.78rem;margin-bottom:12px;">
       <div>App Name: <strong>PWA Kitchen</strong></div>
-      <div>Build Version: <strong id="settingsVerText">v8.1.10</strong></div>
+      <div>Build Version: <strong id="settingsVerText">v8.1.11</strong></div>
       <div>Local Secret Cipher: <strong>AES-256-GCM (Web Crypto)</strong></div>
     </div>
 
@@ -947,7 +952,7 @@
   </dialog>
 
   <script>
-    const APP_VERSION = 'v8.1.10';
+    const APP_VERSION = 'v8.1.11';
     const STORAGE_KEY = 'pwa_kitchen_creds_enc_v1';
     const SETTINGS_KEY = 'pwa_kitchen_settings_v1';
     const LEGACY_KEYS = ['pwa_forge_github_creds_v2', 'pwa_forge_github_creds_v1'];
@@ -994,7 +999,7 @@
 
     // --- AES-256-GCM Encrypted Local Storage (No plaintext tokens in localStorage) ---
     async function deriveAesKey(saltBytes) {
-      const originSeed = `${location.origin || 'local'}:${navigator.userAgent.slice(0, 48)}:pwa-kitchen-v8.1.10`;
+      const originSeed = `${location.origin || 'local'}:${navigator.userAgent.slice(0, 48)}:pwa-kitchen-v8.1.11`;
       const baseKey = await crypto.subtle.importKey(
         'raw',
         new TextEncoder().encode(originSeed),
@@ -1221,6 +1226,99 @@
       line.textContent = `[${new Date().toLocaleTimeString()}] ${msg}`;
       box.appendChild(line);
       box.scrollTop = box.scrollHeight;
+    }
+
+    window.__suppressNextClickUntil = 0;
+
+    function attachLongPress(el, { onLongPress, onTap, delay = 420, canStartDrag = null, onDragStart = null, onDragMove = null, onDragEnd = null }) {
+      let timer = null;
+      let startX = 0;
+      let startY = 0;
+      let movedTooFar = false;
+      let dragging = false;
+      let firedLongPress = false;
+
+      const clearTimer = () => {
+        if (timer) {
+          clearTimeout(timer);
+          timer = null;
+        }
+      };
+
+      el.addEventListener('pointerdown', (e) => {
+        if (e.target.closest('button')) return;
+        if (e.pointerType === 'mouse' && e.button !== 0) return;
+        clearTimer();
+        startX = e.clientX;
+        startY = e.clientY;
+        movedTooFar = false;
+        dragging = false;
+        firedLongPress = false;
+
+        timer = setTimeout(() => {
+          timer = null;
+          if (!movedTooFar && !dragging) {
+            firedLongPress = true;
+            window.__suppressNextClickUntil = Date.now() + 900;
+            if (onLongPress) onLongPress(e);
+          }
+        }, delay);
+
+        const handleMove = (mv) => {
+          const dx = mv.clientX - startX;
+          const dy = mv.clientY - startY;
+          const dist = Math.hypot(dx, dy);
+
+          if (!dragging && dist > 12) {
+            movedTooFar = true;
+            clearTimer();
+            if (canStartDrag && canStartDrag(mv)) {
+              dragging = true;
+              if (onDragStart) onDragStart(mv);
+            }
+          }
+          if (dragging && onDragMove) {
+            mv.preventDefault();
+            onDragMove(mv);
+          }
+        };
+
+        const handleEnd = (up) => {
+          clearTimer();
+          window.removeEventListener('pointermove', handleMove);
+          window.removeEventListener('pointerup', handleEnd);
+          window.removeEventListener('pointercancel', handleEnd);
+
+          if (dragging) {
+            dragging = false;
+            if (onDragEnd) onDragEnd(up);
+          }
+        };
+
+        window.addEventListener('pointermove', handleMove, { passive: false });
+        window.addEventListener('pointerup', handleEnd);
+        window.addEventListener('pointercancel', handleEnd);
+      });
+
+      el.addEventListener('contextmenu', (e) => {
+        if (e.target.closest('button')) return;
+        e.preventDefault();
+        clearTimer();
+        if (!firedLongPress) {
+          firedLongPress = true;
+          window.__suppressNextClickUntil = Date.now() + 900;
+          if (onLongPress) onLongPress(e);
+        }
+      });
+
+      el.addEventListener('click', (e) => {
+        if (e.target.closest('button')) return;
+        if (firedLongPress || Date.now() < window.__suppressNextClickUntil) {
+          firedLongPress = false;
+          return;
+        }
+        if (onTap) onTap(e);
+      });
     }
 
     function log(msg, cls = '') {
@@ -1833,40 +1931,17 @@
           </div>
         `;
 
-        let pressTimer = null;
-        let suppressClickUntil = 0;
-        el.addEventListener('pointerdown', (e) => {
-          if (e.target.closest('button')) return;
-          if (pressTimer) { clearTimeout(pressTimer); pressTimer = null; }
-          pressTimer = setTimeout(() => {
-            pressTimer = null;
-            suppressClickUntil = Date.now() + 750;
+        attachLongPress(el, {
+          delay: 420,
+          onLongPress: () => {
             state.openRepoPushCardMenu = state.openRepoPushCardMenu === r.name ? '' : r.name;
             renderRepoPushPicker();
-          }, 450);
-        });
-        const clearPress = () => {
-          if (pressTimer) {
-            clearTimeout(pressTimer);
-            pressTimer = null;
+          },
+          onTap: () => {
+            $('plainRepoNameInput').value = r.name;
+            syncPlainRepoHint();
+            appendLog('repoLogBox', `Selected target repository "${r.name}".`, 'info');
           }
-        };
-        el.addEventListener('pointerup', clearPress);
-        el.addEventListener('pointerleave', clearPress);
-        el.addEventListener('pointercancel', clearPress);
-        el.addEventListener('contextmenu', (e) => {
-          if (e.target.closest('button')) return;
-          e.preventDefault();
-          suppressClickUntil = Date.now() + 750;
-          state.openRepoPushCardMenu = state.openRepoPushCardMenu === r.name ? '' : r.name;
-          renderRepoPushPicker();
-        });
-        el.addEventListener('click', (e) => {
-          if (e.target.closest('button')) return;
-          if (Date.now() < suppressClickUntil) return;
-          $('plainRepoNameInput').value = r.name;
-          syncPlainRepoHint();
-          appendLog('repoLogBox', `Selected target repository "${r.name}".`, 'info');
         });
 
         el.querySelector('[data-act="rename"]').onclick = () => promptRename(r.name);
@@ -1965,40 +2040,17 @@
           </div>
         `;
 
-        let pressTimer = null;
-        let suppressClickUntil = 0;
-        item.addEventListener('pointerdown', (e) => {
-          if (e.target.closest('button')) return;
-          if (pressTimer) { clearTimeout(pressTimer); pressTimer = null; }
-          pressTimer = setTimeout(() => {
-            pressTimer = null;
-            suppressClickUntil = Date.now() + 750;
+        attachLongPress(item, {
+          delay: 420,
+          onLongPress: () => {
             state.openPwaCardMenu = state.openPwaCardMenu === r.name ? '' : r.name;
             renderRepos();
-          }, 450);
-        });
-        const clearPress = () => {
-          if (pressTimer) {
-            clearTimeout(pressTimer);
-            pressTimer = null;
+          },
+          onTap: () => {
+            state.selectedRepo = r.name;
+            $('pwaRepoInput').value = r.name;
+            syncPwaButtonLabel();
           }
-        };
-        item.addEventListener('pointerup', clearPress);
-        item.addEventListener('pointerleave', clearPress);
-        item.addEventListener('pointercancel', clearPress);
-        item.addEventListener('contextmenu', (e) => {
-          if (e.target.closest('button')) return;
-          e.preventDefault();
-          suppressClickUntil = Date.now() + 750;
-          state.openPwaCardMenu = state.openPwaCardMenu === r.name ? '' : r.name;
-          renderRepos();
-        });
-        item.addEventListener('click', (e) => {
-          if (e.target.closest('button')) return;
-          if (Date.now() < suppressClickUntil) return;
-          state.selectedRepo = r.name;
-          $('pwaRepoInput').value = r.name;
-          syncPwaButtonLabel();
         });
 
         item.querySelector('[data-act="open"]').onclick = () => window.open(r.pagesUrl, '_blank', 'noopener');
@@ -2227,41 +2279,18 @@
           </div>
         `;
 
-        let pressTimer = null;
-        let suppressClickUntil = 0;
-        card.addEventListener('pointerdown', (e) => {
-          if (e.target.closest('button')) return;
-          if (pressTimer) { clearTimeout(pressTimer); pressTimer = null; }
-          pressTimer = setTimeout(() => {
-            pressTimer = null;
-            suppressClickUntil = Date.now() + 750;
+        attachLongPress(card, {
+          delay: 420,
+          onLongPress: () => {
             state.openDirCardMenu = state.openDirCardMenu === r.name ? '' : r.name;
             syncDirRepoDropdown();
-          }, 450);
-        });
-        const clearPress = () => {
-          if (pressTimer) {
-            clearTimeout(pressTimer);
-            pressTimer = null;
+          },
+          onTap: async () => {
+            state.dirRepo = r.name;
+            state.dirBranch = r.branch || 'main';
+            syncDirRepoDropdown();
+            await loadDirectoryTree();
           }
-        };
-        card.addEventListener('pointerup', clearPress);
-        card.addEventListener('pointerleave', clearPress);
-        card.addEventListener('pointercancel', clearPress);
-        card.addEventListener('contextmenu', (e) => {
-          if (e.target.closest('button')) return;
-          e.preventDefault();
-          suppressClickUntil = Date.now() + 750;
-          state.openDirCardMenu = state.openDirCardMenu === r.name ? '' : r.name;
-          syncDirRepoDropdown();
-        });
-        card.addEventListener('click', async (e) => {
-          if (e.target.closest('button')) return;
-          if (Date.now() < suppressClickUntil) return;
-          state.dirRepo = r.name;
-          state.dirBranch = r.branch || 'main';
-          syncDirRepoDropdown();
-          await loadDirectoryTree();
         });
 
         card.querySelector('[data-act="rename"]').onclick = () => promptRename(r.name);
@@ -2545,19 +2574,12 @@
           </div>
         `;
 
-        let longPressTimer = null;
-        let longPressTriggered = false;
-        let pointerStartX = 0;
-        let pointerStartY = 0;
-        let isDraggingPointer = false;
         let ghostEl = null;
-
         const removeGhost = () => {
           if (ghostEl && ghostEl.parentNode) ghostEl.parentNode.removeChild(ghostEl);
           ghostEl = null;
           document.querySelectorAll('.drag-over').forEach((el) => el.classList.remove('drag-over'));
         };
-
         const findDropTargetAtPoint = (x, y) => {
           const targets = [...document.querySelectorAll('.fs-row.folder[data-folder-path]')];
           for (const el of targets) {
@@ -2569,107 +2591,63 @@
           return null;
         };
 
-        const mainEl = row.querySelector('.fs-main');
-        mainEl.addEventListener('pointerdown', (e) => {
-          if (e.button !== undefined && e.button !== 0 && e.pointerType === 'mouse') return;
-          pointerStartX = e.clientX;
-          pointerStartY = e.clientY;
-          longPressTriggered = false;
-          isDraggingPointer = false;
-
-          longPressTimer = setTimeout(() => {
-            longPressTimer = null;
-            if (!isDraggingPointer) {
-              longPressTriggered = true;
-              const alreadySelected = state.dirSelectedItem && state.dirSelectedItem.path === item.path && state.dirSelectedItem.type === item.type;
-              if (alreadySelected) {
-                clearDirSelection();
-              } else {
-                selectDirItem(item);
-              }
+        attachLongPress(row.querySelector('.fs-main'), {
+          delay: 420,
+          canStartDrag: () => true,
+          onDragStart: (mv) => {
+            ghostEl = document.createElement('div');
+            ghostEl.className = 'drag-ghost';
+            ghostEl.textContent = item.name;
+            ghostEl.style.left = `${mv.clientX}px`;
+            ghostEl.style.top = `${mv.clientY}px`;
+            document.body.appendChild(ghostEl);
+          },
+          onDragMove: (mv) => {
+            if (ghostEl) {
+              ghostEl.style.left = `${mv.clientX}px`;
+              ghostEl.style.top = `${mv.clientY}px`;
             }
-          }, 450);
-
-          const onPointerMove = (moveEv) => {
-            const dx = moveEv.clientX - pointerStartX;
-            const dy = moveEv.clientY - pointerStartY;
-            if (!isDraggingPointer && Math.hypot(dx, dy) > 10) {
-              isDraggingPointer = true;
-              if (longPressTimer) {
-                clearTimeout(longPressTimer);
-                longPressTimer = null;
-              }
-              ghostEl = document.createElement('div');
-              ghostEl.className = 'drag-ghost';
-              ghostEl.textContent = item.name;
-              document.body.appendChild(ghostEl);
+            document.querySelectorAll('.drag-over').forEach((el) => el.classList.remove('drag-over'));
+            const hit = findDropTargetAtPoint(mv.clientX, mv.clientY);
+            if (hit && hit.dataset.folderPath !== item.path) {
+              hit.classList.add('drag-over');
             }
-            if (isDraggingPointer) {
-              moveEv.preventDefault();
-              if (ghostEl) {
-                ghostEl.style.left = `${moveEv.clientX}px`;
-                ghostEl.style.top = `${moveEv.clientY}px`;
-              }
-              document.querySelectorAll('.drag-over').forEach((el) => el.classList.remove('drag-over'));
-              const hit = findDropTargetAtPoint(moveEv.clientX, moveEv.clientY);
-              if (hit && hit.dataset.folderPath !== item.path) {
-                hit.classList.add('drag-over');
-              }
+          },
+          onDragEnd: (up) => {
+            const hit = findDropTargetAtPoint(up.clientX, up.clientY);
+            removeGhost();
+            if (hit && hit.dataset.folderPath !== undefined && hit.dataset.folderPath !== item.path) {
+              moveItemToFolder(item, hit.dataset.folderPath);
             }
-          };
-
-          const onPointerUp = (upEv) => {
-            if (longPressTimer) {
-              clearTimeout(longPressTimer);
-              longPressTimer = null;
-            }
-            window.removeEventListener('pointermove', onPointerMove);
-            window.removeEventListener('pointerup', onPointerUp);
-            window.removeEventListener('pointercancel', onPointerUp);
-
-            if (isDraggingPointer) {
-              const hit = findDropTargetAtPoint(upEv.clientX, upEv.clientY);
-              removeGhost();
-              isDraggingPointer = false;
-              if (hit && hit.dataset.folderPath !== undefined && hit.dataset.folderPath !== item.path) {
-                moveItemToFolder(item, hit.dataset.folderPath);
-              }
-            }
-          };
-
-          window.addEventListener('pointermove', onPointerMove, { passive: false });
-          window.addEventListener('pointerup', onPointerUp);
-          window.addEventListener('pointercancel', onPointerUp);
-        });
-
-        mainEl.addEventListener('contextmenu', (e) => {
-          e.preventDefault();
-          selectDirItem(item);
-        });
-
-        mainEl.addEventListener('click', () => {
-          if (longPressTriggered || isDraggingPointer) {
-            longPressTriggered = false;
-            return;
-          }
-          if (isFolder) {
-            const currentOpen = new Set(state.dirOpenFolders || []);
-            if (currentOpen.has(item.path)) {
-              currentOpen.delete(item.path);
-              for (const p of [...currentOpen]) {
-                if (p.startsWith(item.path + '/')) currentOpen.delete(p);
-              }
-              if (state.dirCurrentPath === item.path) {
-                state.dirCurrentPath = item.path.includes('/')
-                  ? item.path.slice(0, item.path.lastIndexOf('/'))
-                  : '';
-              }
+          },
+          onLongPress: () => {
+            const alreadySelected = state.dirSelectedItem && state.dirSelectedItem.path === item.path && state.dirSelectedItem.type === item.type;
+            if (alreadySelected) {
+              clearDirSelection();
             } else {
-              currentOpen.add(item.path);
-              state.dirCurrentPath = item.path;
+              selectDirItem(item);
             }
-            state.dirOpenFolders = [...currentOpen];
-            renderDirectoryBrowser();
+          },
+          onTap: () => {
+            if (isFolder) {
+              const currentOpen = new Set(state.dirOpenFolders || []);
+              if (currentOpen.has(item.path)) {
+                currentOpen.delete(item.path);
+                for (const p of [...currentOpen]) {
+                  if (p.startsWith(item.path + '/')) currentOpen.delete(p);
+                }
+                if (state.dirCurrentPath === item.path) {
+                  state.dirCurrentPath = item.path.includes('/')
+                    ? item.path.slice(0, item.path.lastIndexOf('/'))
+                    : '';
+                }
+              } else {
+                currentOpen.add(item.path);
+                state.dirCurrentPath = item.path;
+              }
+              state.dirOpenFolders = [...currentOpen];
+              renderDirectoryBrowser();
+            }
           }
         });
 

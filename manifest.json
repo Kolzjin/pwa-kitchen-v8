@@ -1,5 +1,5 @@
 {
-  "version": "8.1.10",
+  "version": "8.1.11",
   "name": "PWA Kitchen — GitHub Studio & Deployer",
   "short_name": "PWA Kitchen",
   "description": "Deploy live GitHub Pages PWAs, push regular repositories from .zip archives, and browse or organize repository files.",
