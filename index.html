@@ -428,6 +428,16 @@
       gap: 6px;
       flex-wrap: wrap;
     }
+    .repo-long-menu {
+      display: none;
+      gap: 6px;
+      flex-wrap: wrap;
+      padding-top: 6px;
+      border-top: 1px solid var(--border);
+    }
+    .repo-long-menu.open {
+      display: flex;
+    }
 
     .empty {
       color: var(--muted);
@@ -647,7 +657,7 @@
         <div>
           <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
             <h1>PWA Kitchen</h1>
-            <span id="appVersionBadge" class="ver-badge">v8.1.8</span>
+            <span id="appVersionBadge" class="ver-badge">v8.1.9</span>
           </div>
           <span class="sub">GitHub Pages PWA Deployer, Repo Pusher &amp; Folder Studio</span>
         </div>
@@ -707,7 +717,7 @@
             <button id="pwaLiveOpenBtn" type="button" class="sm primary" style="display:none;">Open Live PWA</button>
           </div>
 
-          <div id="pwaLogBox" class="log">Ready in PWA Kitchen v8.1.8. Load a PWA .zip or open GitHub Auth.</div>
+          <div id="pwaLogBox" class="log">Ready in PWA Kitchen v8.1.9. Load a PWA .zip or open GitHub Auth.</div>
         </div>
 
         <div class="card">
@@ -820,7 +830,7 @@
 
     <div style="background:var(--bg);border:1px solid var(--border);border-radius:8px;padding:10px 12px;font-family:var(--mono);font-size:0.78rem;margin-bottom:12px;">
       <div>App Name: <strong>PWA Kitchen</strong></div>
-      <div>Build Version: <strong id="settingsVerText">v8.1.8</strong></div>
+      <div>Build Version: <strong id="settingsVerText">v8.1.9</strong></div>
       <div>Local Secret Cipher: <strong>AES-256-GCM (Web Crypto)</strong></div>
     </div>
 
@@ -937,7 +947,7 @@
   </dialog>
 
   <script>
-    const APP_VERSION = 'v8.1.8';
+    const APP_VERSION = 'v8.1.9';
     const STORAGE_KEY = 'pwa_kitchen_creds_enc_v1';
     const SETTINGS_KEY = 'pwa_kitchen_settings_v1';
     const LEGACY_KEYS = ['pwa_forge_github_creds_v2', 'pwa_forge_github_creds_v1'];
@@ -956,6 +966,9 @@
       // Shared repos
       repos: [],
       selectedRepo: '',
+      openPwaCardMenu: '',
+      openRepoPushCardMenu: '',
+      openDirCardMenu: '',
       // Directory browser state
       dirRepo: '',
       dirBranch: 'main',
@@ -981,7 +994,7 @@
 
     // --- AES-256-GCM Encrypted Local Storage (No plaintext tokens in localStorage) ---
     async function deriveAesKey(saltBytes) {
-      const originSeed = `${location.origin || 'local'}:${navigator.userAgent.slice(0, 48)}:pwa-kitchen-v8.1.8`;
+      const originSeed = `${location.origin || 'local'}:${navigator.userAgent.slice(0, 48)}:pwa-kitchen-v8.1.9`;
       const baseKey = await crypto.subtle.importKey(
         'raw',
         new TextEncoder().encode(originSeed),
@@ -1799,6 +1812,7 @@
       box.innerHTML = '';
       for (const r of repoOnlyList) {
         const isSelected = currentTarget === r.name;
+        const isMenuOpen = state.openRepoPushCardMenu === r.name;
         const el = document.createElement('div');
         el.className = `repo-item compact${isSelected ? ' selected' : ''}`;
         el.style.cursor = 'pointer';
@@ -1812,12 +1826,51 @@
           </div>
           ${r.description ? `<div style="font-size:0.78rem;color:var(--text);">${r.description}</div>` : ''}
           <div class="repo-url">${r.htmlUrl}</div>
+          <div class="repo-long-menu${isMenuOpen ? ' open' : ''}">
+            <button type="button" class="sm" data-act="rename">Rename</button>
+            <button type="button" class="sm danger" data-act="del">Delete</button>
+          </div>
         `;
-        el.addEventListener('click', () => {
+
+        let pressTimer = null;
+        let longTapped = false;
+        el.addEventListener('pointerdown', (e) => {
+          if (e.target.closest('button')) return;
+          longTapped = false;
+          pressTimer = setTimeout(() => {
+            longTapped = true;
+            state.openRepoPushCardMenu = state.openRepoPushCardMenu === r.name ? '' : r.name;
+            renderRepoPushPicker();
+          }, 500);
+        });
+        const clearPress = () => {
+          if (pressTimer) {
+            clearTimeout(pressTimer);
+            pressTimer = null;
+          }
+        };
+        el.addEventListener('pointerup', clearPress);
+        el.addEventListener('pointerleave', clearPress);
+        el.addEventListener('pointercancel', clearPress);
+        el.addEventListener('contextmenu', (e) => {
+          if (e.target.closest('button')) return;
+          e.preventDefault();
+          state.openRepoPushCardMenu = state.openRepoPushCardMenu === r.name ? '' : r.name;
+          renderRepoPushPicker();
+        });
+        el.addEventListener('click', (e) => {
+          if (e.target.closest('button')) return;
+          if (longTapped) {
+            longTapped = false;
+            return;
+          }
           $('plainRepoNameInput').value = r.name;
           syncPlainRepoHint();
           appendLog('repoLogBox', `Selected target repository "${r.name}".`, 'info');
         });
+
+        el.querySelector('[data-act="rename"]').onclick = () => promptRename(r.name);
+        el.querySelector('[data-act="del"]').onclick = () => promptDelete(r.name);
         box.appendChild(el);
       }
     }
@@ -1870,6 +1923,7 @@
       box.innerHTML = '';
       for (const r of pwaOnlyRepos) {
         const isSelected = state.selectedRepo === r.name;
+        const isMenuOpen = state.openPwaCardMenu === r.name;
         const item = document.createElement('div');
         item.className = `repo-item${isSelected ? ' selected' : ''}`;
         const pState = r.dry ? 'live' : (r.pagesState || (r.hasPages ? 'checking' : 'none'));
@@ -1899,7 +1953,7 @@
           </div>
           ${r.description ? `<div style="font-size:0.78rem;color:var(--text);">${r.description}</div>` : ''}
           <div class="repo-url">${r.hasPages || r.dry ? r.pagesUrl : r.htmlUrl}</div>
-          <div class="repo-btns">
+          <div class="repo-long-menu${isMenuOpen ? ' open' : ''}">
             <button type="button" class="sm primary" data-act="open" ${openDisabled ? 'disabled' : ''}>${openLabel}</button>
             <button type="button" class="sm" data-act="update">Update</button>
             <button type="button" class="sm" data-act="dir">Directory</button>
@@ -1910,6 +1964,44 @@
             <button type="button" class="sm danger" data-act="del">Delete</button>
           </div>
         `;
+
+        let pressTimer = null;
+        let longTapped = false;
+        item.addEventListener('pointerdown', (e) => {
+          if (e.target.closest('button')) return;
+          longTapped = false;
+          pressTimer = setTimeout(() => {
+            longTapped = true;
+            state.openPwaCardMenu = state.openPwaCardMenu === r.name ? '' : r.name;
+            renderRepos();
+          }, 500);
+        });
+        const clearPress = () => {
+          if (pressTimer) {
+            clearTimeout(pressTimer);
+            pressTimer = null;
+          }
+        };
+        item.addEventListener('pointerup', clearPress);
+        item.addEventListener('pointerleave', clearPress);
+        item.addEventListener('pointercancel', clearPress);
+        item.addEventListener('contextmenu', (e) => {
+          if (e.target.closest('button')) return;
+          e.preventDefault();
+          state.openPwaCardMenu = state.openPwaCardMenu === r.name ? '' : r.name;
+          renderRepos();
+        });
+        item.addEventListener('click', (e) => {
+          if (e.target.closest('button')) return;
+          if (longTapped) {
+            longTapped = false;
+            return;
+          }
+          state.selectedRepo = r.name;
+          $('pwaRepoInput').value = r.name;
+          syncPwaButtonLabel();
+        });
+
         item.querySelector('[data-act="open"]').onclick = () => window.open(r.pagesUrl, '_blank', 'noopener');
         item.querySelector('[data-act="update"]').onclick = () => {
           $('pwaRepoInput').value = r.name;
@@ -2116,6 +2208,7 @@
       grid.innerHTML = '';
       for (const r of repoOnlyList) {
         const active = state.dirRepo === r.name;
+        const isMenuOpen = state.openDirCardMenu === r.name;
         const card = document.createElement('div');
         card.className = `repo-item compact${active ? ' selected' : ''}`;
         card.style.cursor = 'pointer';
@@ -2129,13 +2222,52 @@
           </div>
           ${r.description ? `<div style="font-size:0.78rem;color:var(--text);">${r.description}</div>` : ''}
           <div class="repo-url">${r.htmlUrl}</div>
+          <div class="repo-long-menu${isMenuOpen ? ' open' : ''}">
+            <button type="button" class="sm" data-act="rename">Rename</button>
+            <button type="button" class="sm danger" data-act="del">Delete</button>
+          </div>
         `;
-        card.addEventListener('click', async () => {
+
+        let pressTimer = null;
+        let longTapped = false;
+        card.addEventListener('pointerdown', (e) => {
+          if (e.target.closest('button')) return;
+          longTapped = false;
+          pressTimer = setTimeout(() => {
+            longTapped = true;
+            state.openDirCardMenu = state.openDirCardMenu === r.name ? '' : r.name;
+            syncDirRepoDropdown();
+          }, 500);
+        });
+        const clearPress = () => {
+          if (pressTimer) {
+            clearTimeout(pressTimer);
+            pressTimer = null;
+          }
+        };
+        card.addEventListener('pointerup', clearPress);
+        card.addEventListener('pointerleave', clearPress);
+        card.addEventListener('pointercancel', clearPress);
+        card.addEventListener('contextmenu', (e) => {
+          if (e.target.closest('button')) return;
+          e.preventDefault();
+          state.openDirCardMenu = state.openDirCardMenu === r.name ? '' : r.name;
+          syncDirRepoDropdown();
+        });
+        card.addEventListener('click', async (e) => {
+          if (e.target.closest('button')) return;
+          if (longTapped) {
+            longTapped = false;
+            return;
+          }
           state.dirRepo = r.name;
           state.dirBranch = r.branch || 'main';
           syncDirRepoDropdown();
           await loadDirectoryTree();
         });
+
+        card.querySelector('[data-act="rename"]').onclick = () => promptRename(r.name);
+        card.querySelector('[data-act="del"]').onclick = () => promptDelete(r.name);
         grid.appendChild(card);
       }
     }
