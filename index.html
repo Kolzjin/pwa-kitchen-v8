@@ -662,7 +662,7 @@
         <div>
           <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
             <h1>PWA Kitchen</h1>
-            <span id="appVersionBadge" class="ver-badge">v8.1.16</span>
+            <span id="appVersionBadge" class="ver-badge">v8.1.17</span>
           </div>
           <span class="sub">GitHub Pages PWA Deployer, Repo Pusher &amp; Folder Studio</span>
         </div>
@@ -722,7 +722,7 @@
             <button id="pwaLiveOpenBtn" type="button" class="sm primary" style="display:none;">Open Live PWA</button>
           </div>
 
-          <div id="pwaLogBox" class="log">Ready in PWA Kitchen v8.1.16. Load a PWA .zip or open GitHub Auth.</div>
+          <div id="pwaLogBox" class="log">Ready in PWA Kitchen v8.1.17. Load a PWA .zip or open GitHub Auth.</div>
         </div>
 
         <div class="card">
@@ -834,7 +834,7 @@
 
     <div style="background:var(--bg);border:1px solid var(--border);border-radius:8px;padding:10px 12px;font-family:var(--mono);font-size:0.78rem;margin-bottom:12px;">
       <div>App Name: <strong>PWA Kitchen</strong></div>
-      <div>Build Version: <strong id="settingsVerText">v8.1.16</strong></div>
+      <div>Build Version: <strong id="settingsVerText">v8.1.17</strong></div>
       <div>Local Secret Cipher: <strong>AES-256-GCM (Web Crypto)</strong></div>
     </div>
 
@@ -951,7 +951,7 @@
   </dialog>
 
   <script>
-    const APP_VERSION = 'v8.1.16';
+    const APP_VERSION = 'v8.1.17';
     window.addEventListener('error', (ev) => {
       const msg = ev?.message || ev?.error?.message || 'Unexpected runtime error';
       try {
@@ -1034,10 +1034,12 @@
     }
 
     function uint8ToBase64(u8) {
+      if (!u8) return '';
+      const arr = u8 instanceof Uint8Array ? u8 : new Uint8Array(u8);
       let bin = '';
       const chunk = 0x8000;
-      for (let i = 0; i < u8.length; i += chunk) {
-        bin += String.fromCharCode.apply(null, u8.subarray(i, i + chunk));
+      for (let i = 0; i < arr.length; i += chunk) {
+        bin += String.fromCharCode.apply(null, arr.subarray(i, i + chunk));
       }
       return btoa(bin);
     }
@@ -1740,7 +1742,7 @@
         const blob = await ghFetch(`/repos/${owner}/${repo}/git/blobs`, {
           method: 'POST',
           body: JSON.stringify({
-            content: uint8ToBase64(f.contentBytes),
+            content: uint8ToBase64(f.bytes || f.contentBytes || new Uint8Array(0)),
             encoding: 'base64'
           })
         });
