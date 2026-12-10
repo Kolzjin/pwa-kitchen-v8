@@ -522,14 +522,31 @@
       display: none;
       align-items: center;
       justify-content: space-between;
-      gap: 10px;
+      gap: 8px 10px;
       flex-wrap: wrap;
       padding: 10px 12px;
       border-radius: 8px;
-      background: rgba(86, 182, 255, 0.1);
-      border: 1px solid rgba(86, 182, 255, 0.35);
+      background:
+        linear-gradient(rgba(86, 182, 255, 0.12), rgba(86, 182, 255, 0.12)),
+        var(--surface);
+      border: 1px solid rgba(86, 182, 255, 0.45);
       margin-bottom: 12px;
+      position: sticky;
+      top: 6px;
+      z-index: 20;
+      box-shadow: 0 6px 16px rgba(0, 0, 0, 0.45);
     }
+    .selection-bar .sel-name {
+      flex: 1 1 100%;
+      min-width: 0;
+      font-family: var(--mono);
+      font-size: 0.78rem;
+      color: var(--muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .selection-bar .sel-name strong { color: var(--text); font-weight: 600; }
     .selection-bar.active {
       display: flex;
     }
@@ -566,6 +583,7 @@
       background: var(--bg);
       border: 1px solid var(--border);
       touch-action: manipulation;
+      -webkit-tap-highlight-color: transparent;
       transition: border-color 0.12s, background 0.12s;
     }
     .fs-row.folder {
@@ -578,6 +596,9 @@
     .fs-row.selected {
       border-color: var(--sky);
       background: rgba(86, 182, 255, 0.12);
+    }
+    .fs-row.dragging {
+      opacity: 0.45;
     }
     .fs-row.drag-over {
       border-color: var(--green);
@@ -675,7 +696,7 @@
         <div>
           <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
             <h1>PWA Kitchen</h1>
-            <span id="appVersionBadge" class="ver-badge populated">v8.1.21</span>
+            <span id="appVersionBadge" class="ver-badge populated">v8.1.23</span>
           </div>
           <div class="header-actions" style="margin-top:6px;">
             <button id="connPill" type="button" class="pill dry" title="GitHub Connection Menu" aria-haspopup="menu" aria-expanded="false"><span class="dot"></span><span id="connLabel">Dry-Run Mode</span> ▾</button>
@@ -740,7 +761,7 @@
             <button id="pwaLiveOpenBtn" type="button" class="sm primary" style="display:none;">Open Live PWA</button>
           </div>
 
-          <div id="pwaLogBox" class="log">Ready in PWA Kitchen v8.1.21. Load a PWA .zip or open GitHub Auth.</div>
+          <div id="pwaLogBox" class="log">Ready in PWA Kitchen v8.1.23. Load a PWA .zip or open GitHub Auth.</div>
         </div>
 
         <div class="card">
@@ -830,16 +851,21 @@
           <div class="ctx-group">
             <button id="newFolderBtn" type="button" class="sm">Create Folder</button>
             <button id="newFileBtn" type="button" class="sm">Add File</button>
+            <button id="uploadDirBtn" type="button" class="sm">Upload</button>
             <button id="commitDirBtn" type="button" class="sm copper" disabled>Commit</button>
           </div>
         </div>
 
-        <div id="dirSelectionBar" class="selection-bar">
+        <div id="dirSelectionBar" class="selection-bar" role="toolbar" aria-label="Selected item actions">
+          <div id="selName" class="sel-name"></div>
           <div style="display:flex;gap:6px;flex-wrap:wrap;">
+            <button id="selUploadBtn" type="button" class="sm">Upload</button>
             <button id="selRenameBtn" type="button" class="sm">Rename</button>
+            <button id="selMoveBtn" type="button" class="sm">Move</button>
             <button id="selDeleteBtn" type="button" class="sm danger">Delete</button>
           </div>
         </div>
+        <input id="dirUploadInput" type="file" multiple hidden />
 
         <div id="dirList" class="fs-list">
           <div class="empty">Select a repository card above.</div>
@@ -863,7 +889,7 @@
 
     <div style="background:var(--bg);border:1px solid var(--border);border-radius:8px;padding:10px 12px;font-family:var(--mono);font-size:0.78rem;margin-bottom:12px;">
       <div>App Name: <strong>PWA Kitchen</strong></div>
-      <div>Build Version: <strong id="settingsVerText">v8.1.21</strong></div>
+      <div>Build Version: <strong id="settingsVerText">v8.1.23</strong></div>
       <div>Local Secret Cipher: <strong>AES-256-GCM (Web Crypto)</strong></div>
     </div>
 
@@ -980,7 +1006,7 @@
   </dialog>
 
   <script>
-    const APP_VERSION = 'v8.1.21';
+    const APP_VERSION = 'v8.1.23';
     window.addEventListener('error', (ev) => {
       const msg = ev?.message || ev?.error?.message || 'Unexpected runtime error';
       try {
@@ -1023,6 +1049,10 @@
       dirSelectedItem: null, // { path, type: 'file'|'folder', name }
       dirItems: [], // { path, name, type: 'file'|'folder', size, sha, contentBytes? }
       dirDirty: false,
+      dirTruncated: false,
+      dirLoading: false,
+      dirExtraEntries: [], // submodule entries carried through commits untouched
+      dirSelectedAt: 0,
       // Modals
       renameTarget: '',
       deleteTarget: '',
@@ -1233,6 +1263,8 @@
     // --- Dialog & UI Helpers ---
     function openDialogEl(dlg) {
       if (!dlg) return;
+      // Always clear any inline display left behind by an earlier close.
+      dlg.style.display = '';
       if (typeof dlg.showModal === 'function') {
         try {
           if (!dlg.open) dlg.showModal();
@@ -1252,13 +1284,51 @@
         } catch (_) {}
       }
       dlg.removeAttribute('open');
-      dlg.style.display = 'none';
+      // Never leave inline display:none on a <dialog>: it would hide the next showModal().
+      dlg.style.display = '';
       const anyOpen = [...document.querySelectorAll('dialog.modal-box')].some(
         (d) => d.open || d.hasAttribute('open')
       );
       if (!anyOpen) {
         $('modalFallbackBackdrop').classList.remove('open');
       }
+    }
+
+    function escapeHtml(value) {
+      return String(value == null ? '' : value).replace(/[&<>"']/g, (c) => (
+        { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]
+      ));
+    }
+
+    async function copyTextToClipboard(text) {
+      try {
+        if (navigator.clipboard && window.isSecureContext) {
+          await navigator.clipboard.writeText(text);
+          return true;
+        }
+      } catch (_) { /* fall through to the legacy path */ }
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.setAttribute('readonly', '');
+        ta.style.cssText = 'position:fixed;top:0;left:0;opacity:0;font-size:16px;';
+        document.body.appendChild(ta);
+        ta.focus();
+        ta.select();
+        ta.setSelectionRange(0, text.length);
+        const ok = document.execCommand('copy');
+        document.body.removeChild(ta);
+        return Boolean(ok);
+      } catch (_) {
+        return false;
+      }
+    }
+
+    function fmtBytes(n) {
+      n = Number(n) || 0;
+      if (n < 1024) return `${n} B`;
+      if (n < 1024 * 1024) return `${(n / 1024).toFixed(n < 10240 ? 1 : 0)} KB`;
+      return `${(n / (1024 * 1024)).toFixed(1)} MB`;
     }
 
     function appendLog(boxId, msg, cls = '') {
@@ -1977,13 +2047,13 @@
         el.innerHTML = `
           <div class="repo-top">
             <div style="display:flex;align-items:center;gap:7px;">
-              <span class="repo-name">${r.name}</span>
+              <span class="repo-name">${escapeHtml(r.name)}</span>
               ${formatRepoVerTag(r.version)}
             </div>
             <span class="pages-status">repo</span>
           </div>
-          ${r.description ? `<div style="font-size:0.78rem;color:var(--text);">${r.description}</div>` : ''}
-          <div class="repo-url">${r.htmlUrl}</div>
+          ${r.description ? `<div style="font-size:0.78rem;color:var(--text);">${escapeHtml(r.description)}</div>` : ''}
+          <div class="repo-url">${escapeHtml(r.htmlUrl)}</div>
           <div class="repo-long-menu${isMenuOpen ? ' open' : ''}">
             <button type="button" class="sm" data-act="rename">Rename</button>
             <button type="button" class="sm danger" data-act="del">Delete</button>
@@ -2082,15 +2152,16 @@
         item.innerHTML = `
           <div class="repo-top">
             <div style="display:flex;align-items:center;gap:7px;">
-              <span class="repo-name">${r.name}</span>
+              <span class="repo-name">${escapeHtml(r.name)}</span>
               ${formatRepoVerTag(r.version)}
             </div>
             ${statusBadge}
           </div>
-          ${r.description ? `<div style="font-size:0.78rem;color:var(--text);">${r.description}</div>` : ''}
-          <div class="repo-url">${r.hasPages || r.dry ? r.pagesUrl : r.htmlUrl}</div>
+          ${r.description ? `<div style="font-size:0.78rem;color:var(--text);">${escapeHtml(r.description)}</div>` : ''}
+          <div class="repo-url">${escapeHtml(r.hasPages || r.dry ? r.pagesUrl : r.htmlUrl)}</div>
           <div class="repo-long-menu${isMenuOpen ? ' open' : ''}">
             <button type="button" class="sm primary" data-act="open" ${openDisabled ? 'disabled' : ''}>${openLabel}</button>
+            <button type="button" class="sm" data-act="copy">Copy Link</button>
             <button type="button" class="sm" data-act="update">Update</button>
             <button type="button" class="sm" data-act="dir">Directory</button>
             <button type="button" class="sm" data-act="rollback">Rollback</button>
@@ -2115,6 +2186,13 @@
         });
 
         item.querySelector('[data-act="open"]').onclick = () => window.open(r.pagesUrl, '_blank', 'noopener');
+        item.querySelector('[data-act="copy"]').onclick = async (ev) => {
+          const btn = ev.currentTarget;
+          const ok = await copyTextToClipboard(r.pagesUrl);
+          btn.textContent = ok ? 'Copied ✓' : 'Copy failed';
+          log(ok ? `Copied link for "${r.name}": ${r.pagesUrl}` : `Could not copy automatically. Link: ${r.pagesUrl}`, ok ? 'ok' : 'err');
+          setTimeout(() => { btn.textContent = 'Copy Link'; }, 1600);
+        };
         item.querySelector('[data-act="update"]').onclick = () => {
           $('pwaRepoInput').value = r.name;
           syncPwaButtonLabel();
@@ -2316,13 +2394,12 @@
     function syncDirRepoDropdown() {
       const grid = $('dirRepoCardGrid');
       if (!grid) return;
-      const repoOnlyList = state.repos.filter((r) => !r.hasPages);
-      if (!repoOnlyList.length) {
-        grid.innerHTML = '<div class="empty">No non-Pages repositories found.</div>';
+      if (!state.repos.length) {
+        grid.innerHTML = '<div class="empty">No repositories loaded yet.</div>';
         return;
       }
       grid.innerHTML = '';
-      for (const r of repoOnlyList) {
+      for (const r of state.repos) {
         const emptyRepo = isRepoEmpty(r);
         const active = !emptyRepo && state.dirRepo === r.name;
         const isMenuOpen = state.openDirCardMenu === r.name;
@@ -2333,13 +2410,13 @@
         card.innerHTML = `
           <div class="repo-top">
             <div style="display:flex;align-items:center;gap:7px;">
-              <span class="repo-name">${r.name}</span>
+              <span class="repo-name">${escapeHtml(r.name)}</span>
               ${formatRepoVerTag(r.version)}
             </div>
-            <span class="pages-status">${emptyRepo ? 'empty repo' : 'repo'}</span>
+            <span class="pages-status">${emptyRepo ? 'empty repo' : (r.hasPages ? 'pages' : 'repo')}</span>
           </div>
-          ${r.description ? `<div style="font-size:0.78rem;color:var(--text);">${r.description}</div>` : ''}
-          <div class="repo-url">${r.htmlUrl}</div>
+          ${r.description ? `<div style="font-size:0.78rem;color:var(--text);">${escapeHtml(r.description)}</div>` : ''}
+          <div class="repo-url">${escapeHtml(r.htmlUrl)}</div>
           <div class="repo-long-menu${isMenuOpen ? ' open' : ''}">
             <button type="button" class="sm" data-act="rename">Rename</button>
             <button type="button" class="sm danger" data-act="del">Delete</button>
@@ -2352,16 +2429,7 @@
             state.openDirCardMenu = state.openDirCardMenu === r.name ? '' : r.name;
             syncDirRepoDropdown();
           },
-          onTap: async () => {
-            if (emptyRepo) {
-              appendLog('dirLogBox', `Cannot open "${r.name}" in Directory because the repository is empty. Push files via Repo Push first.`, 'err');
-              return;
-            }
-            state.dirRepo = r.name;
-            state.dirBranch = r.branch || 'main';
-            syncDirRepoDropdown();
-            await loadDirectoryTree();
-          }
+          onTap: () => selectDirRepo(r.name, r.branch)
         });
 
         card.querySelector('[data-act="rename"]').onclick = () => promptRename(r.name);
@@ -2370,38 +2438,55 @@
       }
     }
 
-    async function openRepoInDirectory(repoName, branch = 'main') {
+    // Opens a repo in the Directory tab. Asks before throwing away uncommitted edits.
+    async function selectDirRepo(repoName, branch) {
       const repoObj = state.repos.find((r) => r.name === repoName);
       if (isRepoEmpty(repoObj)) {
-        setTab('dir');
-        syncDirRepoDropdown();
-        appendLog('dirLogBox', `Cannot open "${repoName}" in Directory because the repository is empty.`, 'err');
+        appendLog('dirLogBox', `Cannot open "${repoName}" in Directory because the repository is empty. Push files via Repo Push first.`, 'err');
         return;
       }
+      if (state.dirDirty && state.dirRepo) {
+        const ok = window.confirm(`Discard uncommitted changes in "${state.dirRepo}"?`);
+        if (!ok) return;
+      }
       state.dirRepo = repoName;
-      state.dirBranch = branch || 'main';
-      state.dirCurrentPath = '';
-      state.dirOpenFolders = [];
-      state.dirSelectedItem = null;
+      state.dirBranch = branch || (repoObj && repoObj.branch) || 'main';
       syncDirRepoDropdown();
-      setTab('dir');
       await loadDirectoryTree();
     }
 
-    async function loadDirectoryTree() {
+    async function openRepoInDirectory(repoName, branch = 'main') {
+      setTab('dir');
+      await selectDirRepo(repoName, branch);
+    }
+
+    let dirLoadSeq = 0;
+
+    async function loadDirectoryTree(opts = {}) {
       const repoName = state.dirRepo;
       if (!repoName) {
         appendLog('dirLogBox', 'Select a repository first.', 'err');
         return;
       }
+      const keepView = Boolean(opts.keepView);
+      const seq = ++dirLoadSeq; // a newer load makes this one stale
       const repoObj = state.repos.find((r) => r.name === repoName);
-      state.dirRepo = repoName;
+      const prevOpen = keepView ? [...(state.dirOpenFolders || [])] : [];
+      const prevPath = keepView ? (state.dirCurrentPath || '') : '';
+
       state.dirBranch = (repoObj && repoObj.branch) || state.settings.defaultBranch || 'main';
       state.dirCurrentPath = '';
       state.dirOpenFolders = [];
       state.dirSelectedItem = null;
       state.dirDirty = false;
+      state.dirTruncated = false;
+      state.dirExtraEntries = [];
       $('commitDirBtn').disabled = true;
+      if (!keepView) {
+        state.dirItems = [];
+        state.dirLoading = true;
+      }
+      renderDirectoryBrowser();
 
       if (!state.connected) {
         // Seed sample touch-testable files/folders in dry-run mode
@@ -2413,6 +2498,7 @@
           { path: 'assets/icon-192.png', name: 'icon-192.png', type: 'file', size: 1420, sha: '' },
           { path: 'src/app.js', name: 'app.js', type: 'file', size: 3100, sha: '' }
         ];
+        state.dirLoading = false;
         appendLog('dirLogBox', `[Dry-Run] Loaded sample file tree for "${repoName}".`, 'info');
         renderDirectoryBrowser();
         return;
@@ -2422,13 +2508,15 @@
         appendLog('dirLogBox', `Loading tree for ${state.owner}/${repoName} (${state.dirBranch})...`, 'info');
         let treeRes = null;
         try {
-          treeRes = await ghFetch(`/repos/${state.owner}/${repoName}/git/trees/${state.dirBranch}?recursive=1`);
+          treeRes = await ghFetch(`/repos/${state.owner}/${repoName}/git/trees/${encodeURIComponent(state.dirBranch)}?recursive=1`);
         } catch (e) {
+          if (seq !== dirLoadSeq) return;
           if (e.status === 409 || e.status === 404) {
             const targetRepo = state.repos.find((item) => item.name === repoName);
             if (targetRepo) targetRepo._confirmedEmpty = true;
             state.dirItems = [];
             state.dirRepo = '';
+            state.dirLoading = false;
             syncDirRepoDropdown();
             appendLog('dirLogBox', `Repository "${repoName}" has no commits or files yet and cannot be opened in Directory until files are pushed.`, 'err');
             renderDirectoryBrowser();
@@ -2436,12 +2524,19 @@
           }
           throw e;
         }
+        if (seq !== dirLoadSeq || state.dirRepo !== repoName) return; // user moved on
+
         const raw = treeRes.tree || [];
         const folderSet = new Set();
         const items = [];
+        const extras = [];
 
         for (const node of raw) {
           if (node.type === 'tree') folderSet.add(node.path);
+          if (node.type === 'commit') {
+            // Submodule pointer: not editable here, but must survive a commit.
+            extras.push({ path: node.path, mode: node.mode || '160000', type: 'commit', sha: node.sha });
+          }
           if (node.type === 'blob') {
             const parts = node.path.split('/');
             for (let i = 1; i < parts.length; i++) {
@@ -2452,7 +2547,8 @@
               name: parts[parts.length - 1],
               type: 'file',
               size: node.size || 0,
-              sha: node.sha || ''
+              sha: node.sha || '',
+              mode: node.mode || '100644'
             });
           }
         }
@@ -2468,9 +2564,22 @@
         }
         if (repoObj) repoObj._confirmedEmpty = false;
         state.dirItems = items;
+        state.dirExtraEntries = extras;
+        state.dirTruncated = Boolean(treeRes.truncated);
+        state.dirLoading = false;
+        if (keepView) {
+          state.dirOpenFolders = prevOpen.filter((p) => folderSet.has(p));
+          state.dirCurrentPath = folderSet.has(prevPath) ? prevPath : '';
+        }
         appendLog('dirLogBox', `Loaded ${items.filter((i) => i.type === 'file').length} files across ${folderSet.size} folders.`, 'ok');
+        if (state.dirTruncated) {
+          appendLog('dirLogBox', 'This repository is too large for GitHub to list fully, so Commit is disabled to avoid deleting files you cannot see.', 'err');
+        }
         renderDirectoryBrowser();
       } catch (e) {
+        if (seq !== dirLoadSeq) return;
+        state.dirLoading = false;
+        renderDirectoryBrowser();
         appendLog('dirLogBox', `Failed to load tree: ${e.message}`, 'err');
       }
     }
@@ -2509,26 +2618,41 @@
       });
     }
 
-    function selectDirItem(item) {
-      state.dirSelectedItem = item;
-      renderSelectionBar();
-      renderDirectoryBrowser();
+    function markDirDirty() {
+      state.dirDirty = true;
+      $('commitDirBtn').disabled = Boolean(state.dirTruncated);
     }
 
-    function clearDirSelection() {
-      state.dirSelectedItem = null;
-      renderSelectionBar();
-      renderDirectoryBrowser();
+    function isDirItemSelected(item) {
+      const sel = state.dirSelectedItem;
+      return Boolean(sel && item && sel.path === item.path && sel.type === item.type);
     }
 
+    // Selection only toggles classes + the bar. It never rebuilds the rows, so a
+    // finger that is still down on a row keeps a live element under it.
     function renderSelectionBar() {
       const bar = $('dirSelectionBar');
       if (!bar) return;
-      if (!state.dirSelectedItem) {
-        bar.classList.remove('active');
-        return;
+      const sel = state.dirSelectedItem;
+      bar.classList.toggle('active', Boolean(sel));
+      if (sel) {
+        $('selName').innerHTML = `Selected: <strong>${escapeHtml(sel.name)}${sel.type === 'folder' ? '/' : ''}</strong>`;
       }
-      bar.classList.add('active');
+      document.querySelectorAll('#dirList .fs-row').forEach((row) => {
+        row.classList.toggle('selected', Boolean(sel) && row.dataset.path === sel.path && row.dataset.type === sel.type);
+      });
+    }
+
+    function selectDirItem(item) {
+      state.dirSelectedItem = item;
+      state.dirSelectedAt = Date.now();
+      renderSelectionBar();
+    }
+
+    function clearDirSelection() {
+      if (!state.dirSelectedItem) return;
+      state.dirSelectedItem = null;
+      renderSelectionBar();
     }
 
     function moveItemToFolder(sourceItem, destFolderPath) {
@@ -2566,8 +2690,7 @@
         if (state.dirCurrentPath === sourceItem.path || state.dirCurrentPath.startsWith(oldPrefix)) {
           state.dirCurrentPath = newFolderPath + state.dirCurrentPath.slice(sourceItem.path.length);
         }
-        state.dirDirty = true;
-        $('commitDirBtn').disabled = false;
+        markDirDirty();
         state.dirSelectedItem = { ...sourceItem, path: newFolderPath };
         appendLog('dirLogBox', `Moved folder "${sourceItem.path}" → "${newFolderPath || '/'}".`, 'ok');
       } else {
@@ -2582,8 +2705,7 @@
             ? { ...it, path: newPath, name: sourceItem.name }
             : it
         );
-        state.dirDirty = true;
-        $('commitDirBtn').disabled = false;
+        markDirDirty();
         state.dirSelectedItem = { ...sourceItem, path: newPath };
         appendLog('dirLogBox', `Moved file "${sourceItem.path}" → "${newPath || '/'}".`, 'ok');
       }
@@ -2636,8 +2758,7 @@
         );
       }
 
-      state.dirDirty = true;
-      $('commitDirBtn').disabled = false;
+      markDirDirty();
       state.dirSelectedItem = { ...targetItem, path: newPath, name: newName };
       appendLog('dirLogBox', `Renamed "${targetItem.path}" → "${newPath}".`, 'ok');
       renderSelectionBar();
@@ -2660,8 +2781,7 @@
           (it) => !(it.path === targetItem.path && it.type === 'file')
         );
       }
-      state.dirDirty = true;
-      $('commitDirBtn').disabled = false;
+      markDirDirty();
       if (state.dirSelectedItem && state.dirSelectedItem.path === targetItem.path) {
         state.dirSelectedItem = null;
         renderSelectionBar();
@@ -2670,93 +2790,203 @@
       renderDirectoryBrowser();
     }
 
+    // --- Row gestures (tap / long-press / drag) for the Directory list ---
+    // One pointer-based path for mouse, touch and pen. Rows are NOT draggable=true:
+    // native HTML5 drag fights touch long-press and cancels the pointer mid-gesture.
+    let dirGestureSuppressUntil = 0;
+    let dirTouchLock = false;
+    window.addEventListener('touchmove', (e) => {
+      // Once a touch hold has fired, keep the page from panning so the drag can finish.
+      if (dirTouchLock && e.cancelable) e.preventDefault();
+    }, { passive: false });
+
+    function attachRowGestures(el, { onTap, onLongPress, onDragStart, onDragMove, onDragEnd, holdMs = 420 }) {
+      let pid = null;
+      let sx = 0;
+      let sy = 0;
+      let timer = null;
+      let held = false;
+      let dragging = false;
+      let scrolled = false;
+      let suppressClick = false;
+      let isTouch = false;
+
+      function finish() {
+        clearTimeout(timer);
+        timer = null;
+        window.removeEventListener('pointermove', onMove);
+        window.removeEventListener('pointerup', onUp);
+        window.removeEventListener('pointercancel', onCancel);
+        dirTouchLock = false;
+        if (held || dragging) dirGestureSuppressUntil = Date.now() + 500;
+        pid = null;
+      }
+      function onMove(e) {
+        if (e.pointerId !== pid || scrolled) return;
+        const dist = Math.hypot(e.clientX - sx, e.clientY - sy);
+        if (!dragging) {
+          if (!held && isTouch && dist > 14) {
+            // Finger is swiping (page scroll), not holding.
+            scrolled = true;
+            clearTimeout(timer);
+            timer = null;
+            return;
+          }
+          const startDrag = held ? dist > 8 : (!isTouch && dist > 6);
+          if (startDrag) {
+            dragging = true;
+            suppressClick = true;
+            clearTimeout(timer);
+            timer = null;
+            if (isTouch) dirTouchLock = true;
+            if (onDragStart) onDragStart(e);
+          }
+        }
+        if (dragging) {
+          e.preventDefault();
+          if (onDragMove) onDragMove(e);
+        }
+      }
+      function onUp(e) {
+        if (e.pointerId !== pid) return;
+        if (dragging && onDragEnd) onDragEnd(e);
+        finish();
+      }
+      function onCancel(e) {
+        if (e.pointerId !== pid) return;
+        if (dragging && onDragEnd) onDragEnd(null); // cancelled: never drop
+        finish();
+      }
+
+      el.addEventListener('pointerdown', (e) => {
+        if (e.target.closest('button')) return;
+        if (e.pointerType === 'mouse' && e.button !== 0) return;
+        if (pid !== null) finish();
+        pid = e.pointerId;
+        sx = e.clientX;
+        sy = e.clientY;
+        isTouch = e.pointerType !== 'mouse';
+        held = false;
+        dragging = false;
+        scrolled = false;
+        suppressClick = false;
+        timer = setTimeout(() => {
+          timer = null;
+          if (pid === null || scrolled || dragging) return;
+          held = true;
+          suppressClick = true;
+          if (isTouch) dirTouchLock = true;
+          try { if (navigator.vibrate) navigator.vibrate(12); } catch (_) {}
+          if (onLongPress) onLongPress(e);
+        }, holdMs);
+        window.addEventListener('pointermove', onMove, { passive: false });
+        window.addEventListener('pointerup', onUp);
+        window.addEventListener('pointercancel', onCancel);
+      });
+
+      el.addEventListener('contextmenu', (e) => e.preventDefault());
+
+      el.addEventListener('click', (e) => {
+        if (e.target.closest('button')) return;
+        if (suppressClick) {
+          suppressClick = false;
+          e.preventDefault();
+          e.stopPropagation();
+          return;
+        }
+        e.dirRowHandled = true; // the outside-tap handler must leave this one alone
+        if (onTap) onTap(e);
+      });
+    }
+
     function buildCascadeRows(folderPath, depth, container) {
       const items = getItemsAtPath(folderPath);
       const openSet = new Set(state.dirOpenFolders || []);
       for (const item of items) {
         const isFolder = item.type === 'folder';
         const isOpen = isFolder && openSet.has(item.path);
-        const isSelected = state.dirSelectedItem && state.dirSelectedItem.path === item.path && state.dirSelectedItem.type === item.type;
 
         const row = document.createElement('div');
-        row.className = `fs-row${isFolder ? ' folder' : ''}${isOpen ? ' open-folder' : ''}${isSelected ? ' selected' : ''}`;
+        row.className = `fs-row${isFolder ? ' folder' : ''}${isOpen ? ' open-folder' : ''}${isDirItemSelected(item) ? ' selected' : ''}`;
         row.style.marginLeft = `${depth * 18}px`;
-        row.draggable = true;
+        row.dataset.path = item.path;
+        row.dataset.type = item.type;
         if (isFolder) row.dataset.folderPath = item.path;
 
         row.innerHTML = `
           <div class="fs-main">
             <span class="fs-icon" style="color:${isFolder ? 'var(--copper)' : 'var(--sky)'};">${isFolder ? (isOpen ? '▾' : '▸') : '•'}</span>
-            <span class="fs-name">${item.name}${isFolder ? '/' : ''}</span>
+            <span class="fs-name">${escapeHtml(item.name)}${isFolder ? '/' : ''}</span>
           </div>
           <div class="fs-actions">
-            <span class="fs-meta">${isFolder ? '' : `${item.size || 0} B`}</span>
+            <span class="fs-meta">${isFolder ? '' : escapeHtml(fmtBytes(item.size))}</span>
           </div>
         `;
 
         let ghostEl = null;
-        const removeGhost = () => {
+        const clearDropHighlight = () => {
+          document.querySelectorAll('#dirList .drag-over').forEach((n) => n.classList.remove('drag-over'));
+        };
+        const endDrag = () => {
           if (ghostEl && ghostEl.parentNode) ghostEl.parentNode.removeChild(ghostEl);
           ghostEl = null;
-          document.querySelectorAll('.drag-over').forEach((el) => el.classList.remove('drag-over'));
+          row.classList.remove('dragging');
+          clearDropHighlight();
         };
-        const findDropTargetAtPoint = (x, y) => {
-          const targets = [...document.querySelectorAll('.fs-row.folder[data-folder-path]')];
-          for (const el of targets) {
-            const rect = el.getBoundingClientRect();
-            if (x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom) {
-              return el;
-            }
-          }
-          return null;
+        const dropRowAt = (x, y) => {
+          const hit = document.elementFromPoint(x, y);
+          const target = hit && hit.closest ? hit.closest('#dirList .fs-row.folder') : null;
+          if (!target) return null;
+          const dest = target.dataset.folderPath;
+          if (dest === item.path) return null;
+          if (isFolder && dest.startsWith(item.path + '/')) return null;
+          return target;
         };
 
-        attachLongPress(row.querySelector('.fs-main'), {
-          delay: 420,
-          canStartDrag: () => true,
-          onDragStart: (mv) => {
+        attachRowGestures(row, {
+          holdMs: 420,
+          onDragStart: (ev) => {
+            row.classList.add('dragging');
             ghostEl = document.createElement('div');
             ghostEl.className = 'drag-ghost';
             ghostEl.textContent = item.name;
-            ghostEl.style.left = `${mv.clientX}px`;
-            ghostEl.style.top = `${mv.clientY}px`;
+            ghostEl.style.left = `${ev.clientX}px`;
+            ghostEl.style.top = `${ev.clientY}px`;
             document.body.appendChild(ghostEl);
           },
-          onDragMove: (mv) => {
+          onDragMove: (ev) => {
             if (ghostEl) {
-              ghostEl.style.left = `${mv.clientX}px`;
-              ghostEl.style.top = `${mv.clientY}px`;
+              ghostEl.style.left = `${ev.clientX}px`;
+              ghostEl.style.top = `${ev.clientY}px`;
             }
-            document.querySelectorAll('.drag-over').forEach((el) => el.classList.remove('drag-over'));
-            const hit = findDropTargetAtPoint(mv.clientX, mv.clientY);
-            if (hit && hit.dataset.folderPath !== item.path) {
-              hit.classList.add('drag-over');
-            }
+            if (ev.clientY < 80) window.scrollBy(0, -14);
+            else if (ev.clientY > window.innerHeight - 80) window.scrollBy(0, 14);
+            clearDropHighlight();
+            const target = dropRowAt(ev.clientX, ev.clientY);
+            if (target) target.classList.add('drag-over');
           },
-          onDragEnd: (up) => {
-            const hit = findDropTargetAtPoint(up.clientX, up.clientY);
-            removeGhost();
-            if (hit && hit.dataset.folderPath !== undefined && hit.dataset.folderPath !== item.path) {
-              moveItemToFolder(item, hit.dataset.folderPath);
+          onDragEnd: (ev) => {
+            const target = ev ? dropRowAt(ev.clientX, ev.clientY) : null;
+            endDrag();
+            if (target) {
+              moveItemToFolder(item, target.dataset.folderPath);
+              clearDirSelection(); // a finished drag leaves nothing selected
             }
           },
           onLongPress: () => {
-            const alreadySelected = state.dirSelectedItem && state.dirSelectedItem.path === item.path && state.dirSelectedItem.type === item.type;
-            if (alreadySelected) {
-              clearDirSelection();
-            } else {
-              selectDirItem(item);
-            }
+            if (isDirItemSelected(item)) clearDirSelection();
+            else selectDirItem(item);
           },
           onTap: () => {
             if (isFolder) {
+              clearDirSelection(); // tapping elsewhere closes the action bar
               const currentOpen = new Set(state.dirOpenFolders || []);
               if (currentOpen.has(item.path)) {
                 currentOpen.delete(item.path);
                 for (const p of [...currentOpen]) {
                   if (p.startsWith(item.path + '/')) currentOpen.delete(p);
                 }
-                if (state.dirCurrentPath === item.path) {
+                if (state.dirCurrentPath === item.path || state.dirCurrentPath.startsWith(item.path + '/')) {
                   state.dirCurrentPath = item.path.includes('/')
                     ? item.path.slice(0, item.path.lastIndexOf('/'))
                     : '';
@@ -2767,33 +2997,13 @@
               }
               state.dirOpenFolders = [...currentOpen];
               renderDirectoryBrowser();
+            } else if (isDirItemSelected(item)) {
+              clearDirSelection();
+            } else {
+              selectDirItem(item);
             }
           }
         });
-
-        row.addEventListener('dragstart', (e) => {
-          e.dataTransfer.setData('text/plain', JSON.stringify(item));
-        });
-        if (isFolder) {
-          row.addEventListener('dragover', (e) => {
-            e.preventDefault();
-            row.classList.add('drag-over');
-          });
-          row.addEventListener('dragleave', () => row.classList.remove('drag-over'));
-          row.addEventListener('drop', (e) => {
-            e.preventDefault();
-            row.classList.remove('drag-over');
-            const raw = e.dataTransfer.getData('text/plain');
-            if (raw) {
-              try {
-                const dragged = JSON.parse(raw);
-                if (dragged.path !== item.path) {
-                  moveItemToFolder(dragged, item.path);
-                }
-              } catch {}
-            }
-          });
-        }
 
         container.appendChild(row);
         if (isFolder && isOpen) {
@@ -2804,22 +3014,113 @@
 
     function renderDirectoryBrowser() {
       const listEl = $('dirList');
-      if (!state.dirItems.length) {
-        listEl.innerHTML = '<div class="empty">Empty</div>';
-        renderSelectionBar();
-        return;
+      if (!listEl) return;
+      if (state.dirLoading) {
+        listEl.innerHTML = '<div class="empty">Loading…</div>';
+      } else if (!state.dirRepo) {
+        listEl.innerHTML = '<div class="empty">Select a repository card above.</div>';
+      } else if (!state.dirItems.length) {
+        listEl.innerHTML = '<div class="empty">No files yet. Use Add File, Create Folder or Upload.</div>';
+      } else {
+        listEl.innerHTML = '';
+        buildCascadeRows('', 0, listEl);
       }
-      listEl.innerHTML = '';
-      buildCascadeRows('', 0, listEl);
       renderSelectionBar();
     }
 
-    function openFsModal(mode, item = null) {
-      const activeRepoObj = state.repos.find((r) => r.name === state.dirRepo);
-      if (!state.dirRepo || isRepoEmpty(activeRepoObj)) {
+    // --- Upload into the Directory ---
+    const DIR_UPLOAD_MAX = 25 * 1024 * 1024; // keeps phones from running out of memory
+    let dirUploadFolder = '';
+
+    function requireDirRepo() {
+      const repoObj = state.repos.find((r) => r.name === state.dirRepo);
+      if (!state.dirRepo || isRepoEmpty(repoObj)) {
         appendLog('dirLogBox', 'Select a non-empty repository before editing its directory.', 'err');
-        return;
+        return false;
       }
+      return true;
+    }
+
+    function dirParentPath(p) {
+      return p.includes('/') ? p.slice(0, p.lastIndexOf('/')) : '';
+    }
+
+    // fromSelection: upload next to / into the selected item; otherwise into the current folder.
+    function startDirUpload(fromSelection) {
+      if (!requireDirRepo()) return;
+      const sel = state.dirSelectedItem;
+      dirUploadFolder = (fromSelection && sel)
+        ? (sel.type === 'folder' ? sel.path : dirParentPath(sel.path))
+        : (state.dirCurrentPath || '');
+      const input = $('dirUploadInput');
+      input.value = '';
+      input.click();
+    }
+
+    async function handleDirUpload(fileList) {
+      const files = Array.from(fileList || []);
+      if (!files.length || !requireDirRepo()) return;
+      const repoAtStart = state.dirRepo;
+      const folder = dirUploadFolder || '';
+      const where = folder ? `${folder}/` : '/ (root)';
+      appendLog('dirLogBox', `Reading ${files.length} file${files.length === 1 ? '' : 's'} for ${where} ...`, 'info');
+
+      let added = 0;
+      let replaced = 0;
+      for (const file of files) {
+        const name = String(file.name || '').trim().replace(/[\\/]/g, '_');
+        if (!name || name === '.' || name === '..') {
+          appendLog('dirLogBox', 'Skipped a file with an unusable name.', 'err');
+          continue;
+        }
+        if (file.size > DIR_UPLOAD_MAX) {
+          appendLog('dirLogBox', `Skipped "${name}": ${fmtBytes(file.size)} is over the ${fmtBytes(DIR_UPLOAD_MAX)} limit.`, 'err');
+          continue;
+        }
+        const path = folder ? `${folder}/${name}` : name;
+        if (state.dirItems.some((i) => i.type === 'folder' && i.path === path)) {
+          appendLog('dirLogBox', `Skipped "${name}": a folder with that name already exists here.`, 'err');
+          continue;
+        }
+        let bytes;
+        try {
+          bytes = new Uint8Array(await file.arrayBuffer());
+        } catch (err) {
+          appendLog('dirLogBox', `Could not read "${name}": ${err && err.message ? err.message : err}`, 'err');
+          continue;
+        }
+        if (state.dirRepo !== repoAtStart) return; // repo switched while reading
+        const existing = state.dirItems.find((i) => i.type === 'file' && i.path === path);
+        state.dirItems = state.dirItems.filter((i) => !(i.type === 'file' && i.path === path));
+        state.dirItems.push({
+          path,
+          name,
+          type: 'file',
+          size: bytes.length,
+          sha: '',
+          mode: (existing && existing.mode) || '100644',
+          contentBytes: bytes
+        });
+        if (existing) replaced++; else added++;
+      }
+
+      if (!added && !replaced) return;
+      if (folder) {
+        const open = new Set(state.dirOpenFolders || []);
+        const parts = folder.split('/');
+        for (let i = 1; i <= parts.length; i++) open.add(parts.slice(0, i).join('/'));
+        state.dirOpenFolders = [...open];
+      }
+      markDirDirty();
+      const bits = [];
+      if (added) bits.push(`${added} added`);
+      if (replaced) bits.push(`${replaced} replaced`);
+      appendLog('dirLogBox', `Upload to ${where}: ${bits.join(', ')}. Tap Commit to save to GitHub.`, 'ok');
+      renderDirectoryBrowser();
+    }
+
+    function openFsModal(mode, item = null) {
+      if (!requireDirRepo()) return;
       state.fsModalMode = mode;
       state.fsModalTarget = item || state.dirSelectedItem;
       $('fsNameField').style.display = 'none';
@@ -2922,8 +3223,7 @@
         }
       }
 
-      state.dirDirty = true;
-      $('commitDirBtn').disabled = false;
+      markDirDirty();
       // Keep the containing folder expanded so the new folder is immediately visible.
       if (currentPath) {
         const open = new Set(state.dirOpenFolders || []);
@@ -2976,8 +3276,7 @@
             sha: '',
             contentBytes: bytes
           });
-          state.dirDirty = true;
-          $('commitDirBtn').disabled = false;
+          markDirDirty();
           appendLog('dirLogBox', `Added file "${fullPath}" (${bytes.length} B).`, 'ok');
           renderDirectoryBrowser();
         } else if (mode === 'rename' && target) {
@@ -2993,6 +3292,10 @@
 
     async function commitDirectoryChanges() {
       if (!state.dirRepo) return;
+      if (state.dirTruncated) {
+        appendLog('dirLogBox', 'Commit is disabled: GitHub could not list this whole repository, so committing could delete files.', 'err');
+        return;
+      }
       const filesToPush = state.dirItems.filter((i) => i.type === 'file');
       const foldersToKeep = state.dirItems.filter((i) => i.type === 'folder');
 
@@ -3061,16 +3364,20 @@
               method: 'POST',
               body: JSON.stringify({ content: uint8ToBase64(f.contentBytes), encoding: 'base64' })
             });
-            treeItems.push({ path: f.path, mode: '100644', type: 'blob', sha: blob.sha });
+            treeItems.push({ path: f.path, mode: f.mode || '100644', type: 'blob', sha: blob.sha });
           } else if (f.sha) {
-            treeItems.push({ path: f.path, mode: '100644', type: 'blob', sha: f.sha });
+            treeItems.push({ path: f.path, mode: f.mode || '100644', type: 'blob', sha: f.sha });
           } else {
             const blob = await ghFetch(`/repos/${state.owner}/${state.dirRepo}/git/blobs`, {
               method: 'POST',
               body: JSON.stringify({ content: uint8ToBase64(new Uint8Array(0)), encoding: 'base64' })
             });
-            treeItems.push({ path: f.path, mode: '100644', type: 'blob', sha: blob.sha });
+            treeItems.push({ path: f.path, mode: f.mode || '100644', type: 'blob', sha: blob.sha });
           }
+        }
+
+        for (const extra of (state.dirExtraEntries || [])) {
+          treeItems.push({ path: extra.path, mode: extra.mode, type: extra.type, sha: extra.sha });
         }
 
         if (!treeItems.length) throw new Error('Nothing to commit: resulting Git tree is empty.');
@@ -3110,7 +3417,7 @@
 
         state.dirDirty = false;
         appendLog('dirLogBox', `Committed tree ${commit.sha.slice(0, 7)} successfully.`, 'ok');
-        await loadDirectoryTree();
+        await loadDirectoryTree({ keepView: true });
       } catch (e) {
         appendLog('dirLogBox', `Commit failed: ${e.message}`, 'err');
         $('commitDirBtn').disabled = false;
@@ -3160,7 +3467,37 @@
     $('newFolderBtn').addEventListener('click', () => openFsModal('new-folder'));
     $('newFileBtn').addEventListener('click', () => openFsModal('new-file'));
     $('selRenameBtn').addEventListener('click', () => openFsModal('rename', state.dirSelectedItem));
-    $('selDeleteBtn').addEventListener('click', () => deleteDirItem(state.dirSelectedItem));
+    $('selMoveBtn').addEventListener('click', () => openFsModal('move', state.dirSelectedItem));
+    $('selUploadBtn').addEventListener('click', () => startDirUpload(true));
+    $('uploadDirBtn').addEventListener('click', () => startDirUpload(false));
+    $('dirUploadInput').addEventListener('change', async (e) => {
+      const files = Array.from(e.target.files || []); // copy before resetting the input
+      e.target.value = '';
+      try {
+        await handleDirUpload(files);
+      } catch (err) {
+        appendLog('dirLogBox', `Upload failed: ${err && err.message ? err.message : err}`, 'err');
+      }
+    });
+    $('selDeleteBtn').addEventListener('click', () => {
+      const target = state.dirSelectedItem;
+      if (!target) return;
+      if (target.type === 'folder') {
+        const count = state.dirItems.filter((i) => i.type === 'file' && i.path.startsWith(target.path + '/')).length;
+        if (count > 0 && !window.confirm(`Delete "${target.name}/" and the ${count} file${count === 1 ? '' : 's'} inside it? Nothing is saved until you Commit.`)) return;
+      }
+      deleteDirItem(target);
+    });
+
+    // Tap anywhere outside the action bar (and outside a row's own handler) collapses it.
+    document.addEventListener('click', (e) => {
+      if (!state.dirSelectedItem) return;
+      if (e.dirRowHandled) return;
+      if (Date.now() < dirGestureSuppressUntil) return; // the release that ends a long-press / drag
+      const t = e.target;
+      if (t && t.closest && (t.closest('#dirSelectionBar') || t.closest('dialog'))) return;
+      clearDirSelection();
+    });
     $('cancelFsModalBtn').addEventListener('click', () => closeDialogEl($('fsActionModal')));
     $('confirmFsModalBtn').addEventListener('click', applyFsModal);
     $('commitDirBtn').addEventListener('click', commitDirectoryChanges);
